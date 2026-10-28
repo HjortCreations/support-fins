@@ -2,7 +2,7 @@
 
 This is the **Hjort Creations working version**, based on
 [upstream Support Fins](https://github.com/gittrahan/support-fins) at
-`dec99b5eb9a81c288bafa45c2d5f6277ffa31f6b` (23 October 2026).
+`9551cf9bfe3d483b48d5ed4a247966fce8345646` (28 October 2026).
 It includes the current upstream application and our optional FDM reinforcement,
 rounded feet and explicit Sway Fit controls. This browser version starts in Draw;
 the plugins retain upstream's Auto default.
@@ -224,7 +224,8 @@ web/         the browser app (live at printfins.com)
 plugins/     slicer/CAD integrations (PrusaSlicer, OrcaSlicer, Onshape, Autodesk Fusion), the
              command line, and an MCP server for AI clients
 prototype/   Python/trimesh proof of concept the engine was ported from
-docs/        FIN-SPEC.md — the verified fin geometry, with sources
+docs/        FIN-SPEC.md — the verified fin geometry, with sources; PLUGIN-CONFIG.md —
+             every plugin setting (Orca config keys, CLI flags)
 tests/       offline geometry regression suite
 ```
 

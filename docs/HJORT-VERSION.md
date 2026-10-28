@@ -1,6 +1,6 @@
 # Hjort Creations working version
 
-Based on upstream `dec99b5` on 23 October 2026. The full upstream application is
+Based on upstream `9551cf9` on 28 October 2026. The full upstream application is
 present, including its recent import/export, multi-model and multi-plate work,
 nozzle settings, material interface, geometry fixes and touch controls. See the
 [upstream history](https://github.com/gittrahan/support-fins/commits/main/) for
@@ -19,20 +19,31 @@ This update also includes the maintainer's rounded-foot illustration/translation
 up-facing leaning backs (#352). Plugin Separate walls defaults to Auto: on for
 resin tines and off for FDM, with explicit On/Off overrides.
 
+The 28 October refresh includes Sway's triangle index and cross-rib crop (#402,
+#404), rest-triggered Sway previews (#405), curved Draw walls (#397), Suggest
+progress and analysis-only ranking above one million faces (#407), and the new
+wall-end clearance, 3MF colour/negative-part and geometry fixes from main.
+
+The remaining local product differences are retained, rather than proposed as one
+combined upstream change. Cross/base controls and Fit are on hold for new PRs:
+upstream's alternatives should be evaluated first. The background proposal #382
+remains open while the maintainer remeasures Sway; this fork update is not a
+rebased or newly approved version of that PR.
+
 The remaining product differences are:
 
 | Capability | What upstream already covers | Remaining work |
 | --- | --- | --- |
-| Full-height Cross and separate base controls | Correct Sway gauge and adjustable shorter cross ribs | Isolate the needed height/reach/base controls into small contributions; retain clearance and overhang limits, and obtain print evidence before strength claims. |
-| Explicit Fit for a small feature | Ordinary manual placement and the newly accepted leaning-back anchors | Preserve the ordinary result first; a bounded fallback still helps small-feature cases. Submit separately after its background execution dependency. |
-| Background manual rebuilds/previews and failure retry | Auto and orientation workers, plus parked-model Auto builds | Propose only the measured manual-worker path and failure behavior. Do not resubmit the declined adaptive CPU pool. |
+| Full-height Cross and separate base controls | Correct Sway gauge and adjustable shorter cross ribs | Retained locally; no new PR planned while evaluating upstream’s alternative. Clearance and overhang limits remain. |
+| Explicit Fit for a small feature | Ordinary manual placement and the newly accepted leaning-back anchors | Retained as an explicit local option; ordinary braces are tried first, with a three-tine minimum. New upstream work is on hold. |
+| Background manual rebuilds/previews and failure retry | Indexed/cropped Sway, rest-triggered previews, Auto/orientation workers and parked-model Auto builds | Wait for upstream’s remeasurement. A future focused worker PR must retain upstream Auto fallback and keep export-policy changes separate. |
 
 Draw as the initial mode is our preference; selecting Draw in upstream already
 provides that workflow. Local branding/server setup and Windows test capability
 probes are not product features that have to block moving to upstream.
-The fresh-worker retry is still our counterproposal to the maintainer's earlier
-inline-fallback request; its use in this fork is not upstream approval of that
-failure policy. Any contribution needs that distinction made explicit.
+This fork keeps its worker-only retry policy for Auto and Suggest. That is a local
+choice: #382 retains upstream's Auto/pad inline fallback as the maintainer requested.
+Neither policy should be described as approval of the other.
 
 ## Start locally
 
@@ -80,6 +91,19 @@ rebuilds use one cached geometry worker. Pending hover requests are replaced by
 the latest one; committed builds have priority. The upstream parked-model worker
 also rebuilds those models' hand placements. Orientation suggestions retain their
 own worker and also retry once without falling back to synchronous ranking.
+Suggest handles progress messages without treating them as a finished ranking;
+large-model candidates keep upstream's unknown support counts and capped confidence.
+
+Sway uses upstream's index, oriented box rejection and small cross-rib crop.
+Hover waits for the pointer to rest for 80 ms before requesting a brace. Draw's
+wall ghost stays bare, with native ribs, matching upstream's preview semantics.
+Curves carry their third point through the worker, undo/redo, parked rebuilds and
+3MF sessions. Placement validation uses upstream's side-wall clearance inputs.
+
+Draw and Sway share one transformed triangle array per topology/pose. Live hover
+jobs reuse the cached Auto build until it changes; they do not clone that whole
+build on every move. Changed models, restarts and explicit no-Auto jobs update
+that cache. This reduces duplicate data; it is not a measured total-memory bound.
 This is not the old adaptive worker
 pool: there is no CPU-percentage target or automatic worker-count tuning.
 
@@ -114,29 +138,20 @@ this combined version. Geometric checks are not a physical stability guarantee.
 
 ## Validation on this version
 
-- Full Deno suite on Windows: **807 passed, 0 failed, 3 ignored**. One existing
-  ignored test remains; two symlink-specific tests are skipped only when Windows
-  does not grant symlink creation. All other project/cache security tests run.
-- Public Auto regression sweep: **621/621 meshes byte-identical** to the current
-  upstream baseline with our neutral defaults; no blocking support loss.
-- Added tests cover independent base controls, full Cross gauge, clearance,
-  ownership, contact-material separation, STL/3MF geometry, worker/direct-engine
-  parity and queue cancellation/retry.
-- Chromium: real Fit placement, three-tine result, Cross, removal, undo/redo,
-  single-model 3MF reopening, parked-model rebuild, model switching, two-model
-  3MF export, rapid settings changes, all-plate ZIP export, injected live/parked
-  worker failures and recovery, plus suggestion ranking and its failure/retry.
-  Both exported plate files reopened as geometry.
-  The synced version also passes an actual canvas click on a 40-degree leaning
-  back using the ordinary upstream path (Fit is not needed for that anchor).
-  No page errors;
-  injected failures log the expected diagnostic.
-- Before this sync, on revision `186db4b`, a synthetic 196,632-face wing was queried through the cached worker in
-  Chromium on the development computer: 213 ms request-to-result, 44 UI timer
-  ticks and a largest observed timer gap of 7 ms, with no overlapping long-task
-  entry in that sample. These are one-machine observations, not hardware-wide
-  performance promises or an additional speedup over upstream's indexing. They
-  are retained as an earlier observation, not a new timing of this synced revision.
+- Full Deno suite on Windows: **930 passed, 0 failed, 3 ignored**. One existing
+  ignored test remains; two symlink-specific checks are skipped only when Windows
+  cannot create symlinks. Document-generation tests normalize CRLF for Windows.
+- Public Auto sweep: **621/621 support mesh hashes identical** to a fresh archive
+  of upstream `9551cf9` with neutral own-feature settings. Upstream Sway index/crop
+  parity tests also pass; the Auto sweep alone does not prove Sway equality.
+- Worker regressions pin curved wall/direct-engine parity, bare curved ghosts,
+  transformed-array reuse and Auto-cache invalidation on changes/restarts.
+- Chromium: a three-point curved wall, undo/redo and 3MF restoration; ordinary
+  anchors, Fit, Cross, ownership/removal, multi-model rebuilds, all-plate export,
+  live/parked failures and recovery, and Suggest progress/failure/retry pass.
+- The private 200–400-million-triangle model has not been used for new timing or
+  memory measurements. The earlier synthetic timing is historical and does not
+  measure this upstream refresh. No physical tall-print validation is claimed.
 
 Run `deno test -A` for the invariant/CLI suite. The public sweep procedure is in
 `prototype/sweep/`; it must use public fixtures and an explicit upstream baseline.

@@ -124,6 +124,8 @@ def test_no_fins_still_reports_overhangs_left_bare(monkeypatch):
     po = fake_orca.FakePrintObject(part, rot_x(45, (50, 50, 0)))
     monkeypatch.setattr(SF, "compute_fins", lambda *a: (np.zeros((0, 3, 3)), {"unserved": 2}))
     assert "2 overhangs are too shallow" in SF.inject_fins(po, dict(SF._DEFAULTS), 0.2, 1e-6)
+    monkeypatch.setattr(SF, "compute_fins", lambda *a: (np.zeros((0, 3, 3)), {"smallHoleRegions": 1}))
+    assert "1 small-hole ceiling left unsupported for bridging" in SF.inject_fins(po, dict(SF._DEFAULTS), 0.2, 1e-6)
     monkeypatch.setattr(SF, "compute_fins", lambda *a: (np.zeros((0, 3, 3)), {}))
     assert SF.inject_fins(po, dict(SF._DEFAULTS), 0.2, 1e-6) == "no fins needed"
 
@@ -275,8 +277,10 @@ def test_older_config_names_still_work():
 
 
 def test_full_coverage_from_the_config_adds_walls():
-    auto, _ = _fin_area({})
-    full, res = _fin_area({"mode": "full"})
+    # the staircase at X40: Auto leaves its treads' edges red (the lbracket's are held
+    # by Auto's flush end walls since #269, so Full had nothing left to add there)
+    auto, _ = _fin_area({}, model="staircase")
+    full, res = _fin_area({"mode": "full"}, model="staircase")
     assert full > auto * 1.2, f"Full {full:.0f} vs Auto {auto:.0f} mm2 of fin cross-section"
     assert "walls" in res.message
 

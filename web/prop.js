@@ -37,16 +37,20 @@
  *   ties.js       zigzag struts tying two neighbouring walls into one frame (the fill pass's)
  *   clearance.js  which stations can carry a wall (reach, certification, runs)
  *   tines.js      the grip comb along a wall's top
+ *   endrows.js    flush end rows at a patch's free edges (a candidate the judge races, 062)
  *   tracks.js     where Suggest puts walls: straight patches, tracks, tube line
  *   mold.js       the floor under a wall on the part, and its bottom's shape
  *   attached.js   walls that stand on the part instead of the plate
  *   squat.js      brimmed squat walls for the near-bed band
+ *   judge.js      the 062 judge: held as a bridge or a short cantilever (races, scoreboard)
  *   rival.js      a small tube against the patch path: the region keeps the better
  *   raster.js     walls across a region's whole footprint, raced against the rest
  *   lattice.js    a net of struts cut back into struts (the raster slot's contender for a net)
  *   downhill.js   walls that run down an overhang and follow it to the plate (#25)
  *   curved.js     the Curved walls checkbox: when a bending downhill wall wins its race
  *   trace.js      the Curved walls' tracing surface: regions grown across the slivers, grouped
+ *   arc.js        one wall along a level strip that curves in plan (a slot through a tube)
+ *   rim.js        a wall along a patch's free outline, the rows stopped short of it (062)
  *
  * Each module imports only modules above it in this list and never prop.js.
  */
@@ -56,11 +60,16 @@ import { buildPartAttached } from './prop/attached.js';
 import { bodyMask, insertFloorStations, longestRun, minSpanFor, stationCertified, stationIsClear, tallBody, tallSpan, welds, withLowTails } from './prop/clearance.js';
 import { PROP } from './prop/config.js';
 import { contourTop, lowerSag, settleTop, straightness } from './prop/contact.js';
+import { arcLine } from './prop/arc.js';
+import { clipToRim, rimTracks } from './prop/rim.js';
+import { JUDGE, judgeRuler } from './prop/judge.js';
 import { bends } from './prop/curved.js';
+import { circularRegions, circularTracks } from './prop/circular.js';
 import { DOWNHILL, downhillLines } from './prop/downhill.js';
 import { latticeStruts, strutPatches } from './prop/lattice.js';
 import { raceAgainst, rasterRest, rasterTracks, withRaster } from './prop/raster.js';
 import { tubeRivalry } from './prop/rival.js';
+import { bridgeRace } from './prop/bridgerace.js';
 import { TRACE, traceGroups } from './prop/trace.js';
 import { buildSquatBed } from './prop/squat.js';
 import { seat } from './prop/surface.js';
@@ -80,7 +89,7 @@ export { stationIsClear, stationCertified, pathToPlateIsClear, longestRun,
   withLowTails, insertFloorStations, welds } from './prop/clearance.js';
 export { tineStepFor, emitTines } from './prop/tines.js';
 export { crestOn, crestKinds, crestPart, emitCrest, flatCrestRing, flatCut, splitInterface } from './prop/crest.js';
-export { PART_BAND } from './prop/attached.js';
+export { PART_BAND, trimmedEnds } from './prop/attached.js';
 export { floorLine, moldLine } from './prop/mold.js';
 export { sweepSquat, buildSquatBed } from './prop/squat.js';
 
@@ -129,11 +138,46 @@ export function coverRowSpan(coverage) {
  * @returns {{triangles, props, skipped, served, sagRisk}}
  */
 export function buildProps(topo, result, rot, opts = {}) {
+  opts = { ...opts, circularFrames: circularRegions(topo, result, rot) };
   const capFrom = globalThis.__TINECAP?.length ?? 0;    // tests' tine capture: see withRaster
-  const normal = buildPass(topo, result, rot, opts, null);
-  const base = opts.raster === false ? normal
+  // Flush end rows (prop/endrows.js) are a candidate: this base lays the mid-strip rows
+  // and flags the regions whose free edges the candidate would move (`flushable`).
+  const racing = opts.raster !== false && opts.endRows !== false;
+  const rows = buildPass(topo, result, rot, racing ? { ...opts, rowsOnly: true } : opts, null);
+  const normal = !racing || !rows.flushable.length ? rows
+    : raceAgainst(topo, result, rot, { ...opts, rasterVeto: undefined }, rows, capFrom,   // (the wedge veto guards raster walls, not these)
+      (regions) => buildPass(topo, result, rot, { ...opts, onlyRegions: regions }, null),
+      // (`equivalent` and no price: a tie on the judge keeps the flush layout, as before the
+      // race -- only a layout the judge scores higher swaps away from it)
+      'flush', null, 0, null, true, {
+        tried: new Set(rows.flushable), ruler: judgeRuler(topo, result, rot), alone: true,
+        // rows that serve a patch the flush layout leaves to a wedge drop that wedge
+        // (it grips from the bed): the flush layout stays (fins/wedges.js wedgeVeto)
+        hold: opts.rasterVeto && ((qa, qb, ri) => {
+          const after = [...rows.props.filter((q) => q.region !== ri), ...qb];
+          return qa.some((q) => opts.rasterVeto(q, after));
+        }),
+      });
+  const rasterBase = opts.raster === false ? normal
     : withRaster(topo, result, rot, opts, normal, capFrom,
                  (regions) => buildPass(topo, result, rot, opts, regions));
+  // Circular candidates use a local geometric frame. The race still checks the
+  // surrounding faces and lowest grip; keep the original layout if they lose.
+  const circ = opts.raster !== false && opts.circularFrames.size ? raceAgainst(topo, result, rot, opts, rasterBase, capFrom,
+    (regions) => buildPass(topo, result, rot, { ...opts, onlyRegions: regions, circularPass: true }, null),
+    'circular', null, 0, null, true) : rasterBase;
+  // Rim walls (prop/rim.js, local issue 062): a region the patch path built also
+  // tries a wall along its free outline, the rows stopped short of it, and keeps it
+  // where the judge (prop/judge.js) says it holds more -- at JUDGE.price, held area
+  // per plastic added: the curved edges rows can't reach, not a sliver for a wall.
+  // (Regions an earlier race swapped -- raster, circular -- keep their walls.)
+  const swapped = new Set(circ.props.filter((q) => q.circular).map((q) => q.region));
+  const base = opts.rimWalls === false || opts.raster === false ? circ : raceAgainst(topo, result, rot, opts, circ, capFrom,
+    (regions) => buildPass(topo, result, rot, { ...opts, onlyRegions: regions, rimRegions: regions }, null),
+    'rim', null, 0, null, false, {
+      tried: new Set(result.regions.map((_, i) => i).filter((i) => !swapped.has(i))),
+      ruler: judgeRuler(topo, result, rot), price: JUDGE.price,
+    });
   // Downhill walls (issue #25): walls that run down the overhang and follow it to
   // the plate, raced per region against what the passes above built -- a region
   // swaps only when they hold more. opts.downhill === true only: Auto turns it on
@@ -211,7 +255,7 @@ function buildPass(topo, result, rot, opts, raster) {
   // slivers, and regions whose growth meets trace (and race) as one
   const traced = downhill && opts.curvedWalls === true ? traceGroups(topo, result, rot, off, downhill) : null;
   // tines emitted; sagRisk: the user chose sub-cap spacing AND a real row landed wide
-  const tally = { tines: 0, sagRisk: false, sagRegions: new Set() };
+  const tally = { tines: 0, sagRisk: false, sagRegions: new Set(), flushable: new Set() };
 
   const out = [];
   const props = [];
@@ -276,6 +320,8 @@ function buildPass(topo, result, rot, opts, raster) {
   for (let ri = 0; ri < result.regions.length; ri++) {
     if (only && !only.has(ri)) continue;
     const rFaces = result.regions[ri].faces;
+    const circular = opts.circularFrames?.get(ri);
+    if (opts.circularPass && !circular) continue;
     // Seat the WHOLE region's triangles once, shared by all its sub-patches.
     // The polyline each wall follows comes from its own sub-patch, but the
     // surface its top must CLEAR is the whole region's: a wall near a patch
@@ -298,6 +344,13 @@ function buildPass(topo, result, rot, opts, raster) {
         gx += v[0]; gy += v[1]; gz += v[2];
       }
       regionPts.push([gx / 3, gy / 3, gz / 3]);
+    }
+
+    if (opts.circularPass) {
+      const circularLines = circular && circularTracks(circular, regionTris, step, rowSpan);
+      if (circularLines?.length) patches.push({ faces: rFaces, area: regionArea,
+        region: ri, tris: regionTris, lines: circularLines });
+      continue;
     }
 
     // Downhill pass (prop/downhill.js): walls down the region's slope, for the
@@ -333,7 +386,7 @@ function buildPass(topo, result, rot, opts, raster) {
         continue;
       }
       const lines = rasterTracks(regionPts, regionTris, partTris, step, rowSpan,
-                                 { topo, rot, offset: off });
+                                 { topo, rot, offset: off, sway: !!opts.sway?.on });
       // the sparse-coverage sag warning, per region: it only counts if this region swaps
       if (wantSparse && lines.spacing > PROP.maxUnsupportedSpan) tally.sagRegions.add(ri);
       if (lines.length) patches.push({ faces: rFaces, area: regionArea, region: ri, tris: regionTris, lines });
@@ -356,6 +409,15 @@ function buildPass(topo, result, rot, opts, raster) {
                      tris: regionTris, lines: tube, smallTube: small ? split : null });
       continue;
     }
+    // A level strip that curves in plan (a slot through a tube's wall): one wall
+    // along it, raced against the split's straight tracks like a small tube -- and
+    // it keeps a tie, since it stands under the strip's whole length. See prop/arc.js.
+    const arc = arcLine(regionPts, regionTris, step);
+    if (arc) {
+      patches.push({ faces: rFaces, area: regionArea, region: ri,
+                     tris: regionTris, lines: arc, smallTube: split, arc: true });
+      continue;
+    }
 
     for (const p of split) {
       if (p.area < MIN_REGION_AREA) { skipped.sliver++; continue; }
@@ -369,12 +431,20 @@ function buildPass(topo, result, rot, opts, raster) {
   // A small tube competes with its region's patches: see web/prop/rival.js.
   const rivalry = tubeRivalry({ out, props, skipped, served: servedRegions, tally },
                               topo, result, partTris);
+  // A flat patch turned across the slicer's bridge competes with its old-way
+  // walls: see web/prop/bridgerace.js.
+  const race = bridgeRace({ out, props, skipped, served: servedRegions, tally });
 
+  const rims = new Map();               // region -> its rim tracks (prop/rim.js)
   for (const patch of patches) {
     const regionTris = patch.tris;
+    race.begin(patch);                   // first: settling a race cuts `out` back
     const mark = rivalry.begin(patch);  // a small tube undoes to here
     let lines;
     if (patch.lines) {
+      // (the rim pass rebuilds only patch-path regions: a tube's, an arc's, a
+      // raster's keep what they had)
+      if (opts.rimRegions) continue;
       // A tube's lowest-line track(s), fitted and resampled by tubeLine.
       lines = patch.lines;
     } else {
@@ -395,7 +465,23 @@ function buildPass(topo, result, rot, opts, raster) {
         }
         pts.push([gx / 3, gy / 3, gz / 3]);
       }
-      lines = patchTracks(pts, patchTris, step, { topo, rot, offset: off }, rowSpan, patch.axis ?? null);
+      lines = patchTracks(pts, patchTris, step, { topo, rot, offset: off, sway: !!opts.sway?.on, rowsOnly: opts.rowsOnly },
+                          rowSpan, patch.axis ?? null);
+      race.turned(patch, lines, patches);
+      if (lines.flushable) tally.flushable.add(patch.region);
+      // Rim walls (prop/rim.js): for the regions in `opts.rimRegions` only -- the race
+      // in buildProps decides -- a wall along the patch's free outline, the rows
+      // stopped short of it.
+      // The rim is the REGION's outline (a flat patch's edge can meet the same
+      // overhang carrying on as another patch, a rounded edge's lower half), traced
+      // once: its first patch takes the rim, every patch's rows stop short of it.
+      if (opts.rimRegions?.has(patch.region)) {
+        let rim = rims.get(patch.region);
+        const first = !rim;
+        if (first) rims.set(patch.region, (rim = rimTracks(topo, result, rot, result.regions[patch.region].faces, regionTris, step)));
+        if (!rim.length) continue;      // no free outline: the region keeps what it had
+        lines = Object.assign([...clipToRim(lines, rim), ...(first ? rim : [])], { spacing: lines.spacing, turned: lines.turned });
+      }
       // The user chose sub-cap spacing (wantSparse) AND this face actually landed a
       // multi-row gap wider than the cap. Flag it so the UI can warn (never blocks;
       // Matthew's call). Single-row faces (spacing 0) can't sag, so they don't warn.
@@ -448,6 +534,7 @@ function buildPass(topo, result, rot, opts, raster) {
                      caps: c0 === null ? undefined : [c0, capAt()], grip: grip.z,
                      trimmed: line.length - pa.prop.stations,
                      id: nextId++, kind: 'prop',
+                     ...(line.rim ? { rimWall: true } : {}),
                      triRanges: [[tri0, out.length]] });
         continue;
       }
@@ -487,7 +574,8 @@ function buildPass(topo, result, rot, opts, raster) {
           if (out.length > t0) segs.push([t0, out.length]);
           props.push({ ...sq, area: patch.area, region: patch.region, tines: nT,
                        caps: c0 === null ? undefined : [c0, capAt()], grip: grip.z,
-                       id: nextId++, kind: 'prop', triRanges: segs });
+                       id: nextId++, kind: 'prop', triRanges: segs,
+                       ...(line.rim ? { rimWall: true } : {}) });
         }
       };
 
@@ -619,6 +707,7 @@ function buildPass(topo, result, rot, opts, raster) {
           triRanges: [[before, out.length]],
           ...(downhill ? { wallRange: [before, wallEnd] } : {}),   // the wall without its tines
           ...(patch.members ? { members: patch.members } : {}),     // a traced group's regions
+          ...(line.rim ? { rimWall: true } : {}),                   // a rim wall (prop/rim.js)
         });
         for (let k = run[0] + run2[0]; k < run[0] + run2[1]; k++) claimed[k] = true;
         placed = true;
@@ -629,13 +718,14 @@ function buildPass(topo, result, rot, opts, raster) {
     if (patch.smallTube) rivalry.tubeDone(patch, mark, patches);
   }
   rivalry.finish();
+  race.finish();
 
   // `served` counts REGIONS with at least one wall, because a region can now
   // yield several -- subtracting a prop count from a region count would say a
   // part with one region and three walls had "-2 unserved".
   return { triangles: out, props, skipped, served: servedRegions.size,
            servedRegions: [...servedRegions],
-           tines: tally.tines, sagRisk: tally.sagRisk,
+           tines: tally.tines, sagRisk: tally.sagRisk, flushable: [...tally.flushable],
            ...(raster ? { sagRegions: tally.sagRegions } : {}),
            ...(traced ? { leaderOf: traced.leaderOf } : {}),
            volume: props.reduce((s, q) => s + q.volume, 0) };

@@ -12,7 +12,7 @@ import { el } from './dom.js';
 const pinsOn = () => PROP.tineDir === 'vertical';
 const tineCount = (n) => (pinsOn() ? tn('{n} pin', '{n} pins', n) : tn('{n} tine', '{n} tines', n));
 import { removedIds } from './remove.js';
-import { drawnWalls, drawMsg, selectedWall, selectedNote, drawShown, drawMaterial } from './walls.js';
+import { drawnWalls, drawMsg, selectedWall, selectedNote, drawShown, drawMaterial, drawShapeNow } from './walls.js';
 import {
   finMode, finsVisible, materialDensity, syncSectionSums, autoLike,
 } from './settings.js';
@@ -20,6 +20,7 @@ import { analysisTiming, topology, lastResult, rotM3 } from './part.js';
 import { islandsBuilt } from './islands.js';
 import { ifaceMaterial } from './scene.js';
 import { activeAdded, activeWalls, finMaterial, padMaterial } from './finbuild.js';
+import { syncReport } from './report.js';
 
 // The "fins won't hold most of this" warning (updateReadout): over half the red bare,
 // and at least this much of it, so a part with a few bare slivers isn't told to
@@ -49,6 +50,9 @@ function explainNoFins(b) {
   if (b.skipped?.onPart) {
     return t('part of the model sits under these overhangs, and Plate only is on — '
          + 'untick it to stand supports on the part, or rotate');
+  }
+  if (onlySmallHoles(b)) {
+    return t('recognised small-hole ceilings are left unsupported to keep their openings clear; check bridging in the slicer');
   }
   if (b.mode === 'prop') {
     const s = b.skipped ?? {};
@@ -102,6 +106,16 @@ function explainNoFins(b) {
   return t('the workable spots would put the fin inside the part — try rotating');
 }
 
+// An intentional empty result is different from a failed placement. Do not let
+// a hole beside another target, or an unsafe part, hide the real failure.
+function onlySmallHoles(b) {
+  return b.mode !== 'draw' && b.smallHoleRegions > 0
+    && b.smallHoleRegions === lastResult?.regions.length
+    && !b.unserved && !b.skipped?.onPart && !b.floating?.length
+    && !b.sway?.reason
+    && !(b.seating?.kind === 'point' && !b.pad);
+}
+
 // Grams use the selected material's density (materialDensity, set by applyMaterial),
 // so the number is honest rather than pretending to be machine truth.
 
@@ -153,6 +167,7 @@ export function updateReadout(built, ms) {
   islandsBuilt(finsVisible && finMode === 'full' && built
     ? (built.fill ? { bare: built.fill.islandsBare, capped: built.fill.islandsCapped } : { all: true }) : null);
   updateReceipt();
+  syncReport();
 }
 
 /**
@@ -213,8 +228,11 @@ function updateDrawReadout(built, ms) {
   const lead = [];
   const help = [];
   if (!drawnWalls.length && !drawMsg) {
-    lead.push(t('Click two points across an overhang (a line lands right where you '
-      + 'draw it, red faces included) to lay a breakaway wall under it'));
+    lead.push(drawShapeNow() === 'curve'
+      ? t('Click the two ends of a curve on the overhang, then a point it runs through, '
+        + 'to lay a curved breakaway wall under it')
+      : t('Click two points across an overhang (a line lands right where you '
+        + 'draw it, red faces included) to lay a breakaway wall under it'));
   }
   if (ok.length) {
     help.push(tines
@@ -342,8 +360,12 @@ function updateFinReadout(built, ms) {
       + (sw.tines ? ` · ${t('{n} brace tines', { n: sw.tines })}` : '')
       + (sw.cross ? ` · ${tn('{n} brace rib', '{n} brace ribs', sw.cross)}` : '')
     : '';
-  box.textContent = (autoTxt + ribTxt + drawnTxt + swayTxt + removedTxt) || t('none possible');
-  box.classList.toggle('warn', n === 0 && !drawnOk && !sw?.count);
+  const noneNeeded = !n && !removedN && !sw?.count
+    && !(drawShown() && drawnWalls.length) && onlySmallHoles(built);
+  box.textContent = (autoTxt + ribTxt + drawnTxt + swayTxt + removedTxt) || (noneNeeded
+    ? tn('none needed: small hole left for bridging', 'none needed: small holes left for bridging', built.smallHoleRegions)
+    : t('none possible'));
+  box.classList.toggle('warn', n === 0 && !drawnOk && !sw?.count && !noneNeeded);
 
   // `lead` = short + must-see, stays in the panel; `help` = how-it-works and
   // how-to-fix, goes behind the (i). Split so the panel doesn't read as a wall.
@@ -352,7 +374,7 @@ function updateFinReadout(built, ms) {
   const baseReport=built?.baseReinforcement;
   if(baseReport&&(baseReport.partial||baseReport.skipped))lead.push('Base reinforcement: '+(baseReport.partial??0)+' limited, '+(baseReport.skipped??0)+' omitted; original supports remain.');
   if (!n && !drawnOk) {
-    // Nothing placed -- the box already says "none possible"; the why goes in the
+    // Nothing placed -- the box names the outcome; the why goes in the
     // (i), since it's a paragraph and the user can hover for it.
     help.push(explainNoFins(built));
   } else if (n) {
@@ -486,6 +508,11 @@ function updateFinReadout(built, ms) {
                  + 'follow it (try Suggest orientation), or add a wall by hand.',
                  '{n} overhangs are too shallow for a fin this way up. Tilt the part steeper so a fin can '
                  + 'follow it (try Suggest orientation), or add a wall by hand.', built.unserved));
+  }
+  if (built.smallHoleRegions) {
+    lead.push(tn('{n} small-hole ceiling left unsupported for bridging — check the slicer preview and print settings.',
+                 '{n} small-hole ceilings left unsupported for bridging — check the slicer preview and print settings.',
+                 built.smallHoleRegions));
   }
   // Plate only (#218) left these bare: say so, so the red isn't a mystery
   const onPart = built.skipped?.onPart ?? 0;

@@ -58,7 +58,7 @@
  */
 import { drawnLine, drawnWall, DRAW_MIN_LEN } from '../draw.js';
 import { BRACE, braceWall, footFor, PART_BAND, PROP, surfaceHitsAt, TIE, tieWalls } from '../prop.js';
-import { classify, reachOf, PLATE_Z, MUST } from './coverage.js';
+import { classify, reachOf, PLATE_Z, MUST, touchesSmallHole } from './coverage.js';
 import { seatedPartTris } from './seating.js';
 import { headingField } from './field.js';
 import { rowWalls } from './rows.js';
@@ -229,8 +229,10 @@ function candidateLines(pts, group, R, bridge, narrow = false) {
     for (const s of FILL.shifts) { const v = line(bestAt + s); if (v) out.push(v); }
   }
   // all by the red they'd hold (stable: on a tie a direction's own line stays ahead of
-  // its shifts; between directions, the better direction's lines come first)
-  return out.sort((p, q) => q.weight - p.weight).concat(narrowOut.sort((p, q) => q.weight - p.weight));
+  // its shifts; between directions, the better direction's lines come first), each
+  // followed by its lines from an island start's end (lineAt's `ends`)
+  return out.sort((p, q) => q.weight - p.weight).concat(narrowOut.sort((p, q) => q.weight - p.weight))
+    .flatMap((c) => [c, ...(c.ends ?? [])]);
 }
 
 /** One candidate: the line along (ux, uy) at across-offset `off`, over the red within
@@ -247,7 +249,8 @@ function lineAt(pts, across, ux, uy, off, R, bridge, axis) {
   }
   if (!run) return null;
   let t0 = band[run.from][0], t1 = band[run.to][0];
-  if (t1 - t0 < DRAW_MIN_LEN + 0.5) { const m = (t0 + t1) / 2; t0 = m - (DRAW_MIN_LEN + 0.5) / 2; t1 = m + (DRAW_MIN_LEN + 0.5) / 2; }
+  const short = t1 - t0 < DRAW_MIN_LEN + 0.5, s0 = t0, s1 = t1;
+  if (short) { const m = (t0 + t1) / 2; t0 = m - (DRAW_MIN_LEN + 0.5) / 2; t1 = m + (DRAW_MIN_LEN + 0.5) / 2; }
   // z hint at each end: the red nearest that end
   const zAt = (t) => {
     let z = 0, bd = Infinity;
@@ -256,7 +259,14 @@ function lineAt(pts, across, ux, uy, off, R, bridge, axis) {
   };
   const at = (t) => [ux * t - uy * off, uy * t + ux * off, zAt(t)];
   const aims = band.slice(run.from, run.to + 1).map(([, i]) => i);
-  return { a: at(t0), b: at(t1), weight: run.w * (axis ? 1 : FILL.axisBias), aims };
+  const weight = run.w * (axis ? 1 : FILL.axisBias);
+  // an island start on a part's edge (an outside corner's tip): a line centred on it
+  // is half in air, too short to build; one from the start each way along the line
+  // keeps the side that runs up the part under it
+  const ends = short && aims.every((i) => pts[i].length > 4)
+    ? [[s0, s0 + DRAW_MIN_LEN + 0.5], [s1 - DRAW_MIN_LEN - 0.5, s1]].map(([u, v]) => ({ a: at(u), b: at(v), weight, aims }))
+    : null;
+  return { a: at(t0), b: at(t1), weight, aims, ends };
 }
 
 /**
@@ -427,7 +437,7 @@ const triBox = (t, i) => [Math.min(t[i][0], t[i + 1][0], t[i + 2][0]), Math.min(
   Math.max(t[i][1], t[i + 1][1], t[i + 2][1]), Math.max(t[i][2], t[i + 1][2], t[i + 2][2])];
 
 const BOX_EDGE = 2.0;    // mm: largest support-triangle box boxGrid works with (see boxesOf)
-const FLANGE_TOP = PROP.baseH + 0.05;   // mm: the plate flange's band, a hair over its top
+export const FLANGE_TOP = PROP.baseH + 0.05;   // mm: the plate flange's band, a hair over its top
 
 /**
  * fn(box) for pieces of triangle (a, b, c) no more than BOX_EDGE across: a long
@@ -663,6 +673,11 @@ function fillOnce(topo, result, rot, opts, built) {
   const field = opts.longWalls !== false ? headingField(topo, result, rot) : null;
   const others = boxGrid();
   others.add(built.triangles ?? []);
+  // Reserve the excluded cavity as well as excluding its roof as a target.
+  // Otherwise removing its old wall opens a route for Full's fill candidates,
+  // including walls aimed at a neighbouring overhang. This is collision-only;
+  // it neither emits a support nor claims that any red area is held.
+  others.add(result.excludedSupportVolumes ?? []);
   // Plate only (#218): no wall on the part -- never the retry that stands one there,
   // and every try refuses a station with part under it (stationClear's `plate`)
   const plateOnly = opts.plateOnly === true, strict = plateOnly ? { plate: true } : null;
@@ -740,6 +755,9 @@ function fillOnce(topo, result, rot, opts, built) {
         if (builds++ >= FILL.groupTries) return aims;
         stats.tries++;
         const r = drawnWall(c.a, c.b, tris, 0, drawOpts);
+        // Candidates aimed at neighbouring MUST faces may cross an exempt roof.
+        // An intentional exclusion is neither a failed build nor unserved red.
+        if (r.ok && touchesSmallHole(result, r.top)) continue;
         const why = !r.ok ? r.reason.split(' — ')[0].split(' -- ')[0]
           : others.hits(r.tris, PROP.sideClear, local && shared, joined ? isFill : null) ? 'touches a support' : null;
         if (why) {
@@ -813,7 +831,7 @@ function fillOnce(topo, result, rot, opts, built) {
       for (const p of red) { w += p[3]; x += p[0] * p[3]; y += p[1] * p[3]; }
       // (the red only: a row is along the model's length, an island start is a point)
       const r = rowWalls({ pts: red, heading: field(x / w, y / w) ?? 0, R, tris, drawOpts, minGain: FILL.minGain,
-        fits: (t) => !others.hits(t.tris, PROP.sideClear, shared), keep: (t) => keep(t),
+        fits: (t) => !touchesSmallHole(result, t.top) && !others.hits(t.tris, PROP.sideClear, shared), keep: (t) => keep(t),
         room: () => stats.walls < FILL.maxWalls, nFaces: topo.nFaces });
       stats.rows = r.walls;
       stats.rowBuilds = r.builds;

@@ -4,7 +4,7 @@ import { t, tn } from './i18n.js';
  * and the "no support" / "bores clean" verdicts, and turn the part on a click.
  */
 import * as THREE from 'three';
-import { layerVerdict } from '../orient.js';
+import { suggestOrientations, layerVerdict } from '../orient.js';
 import { el } from './dom.js';
 import { addBadge } from './toolbar.js';
 import { histPush } from './history.js';
@@ -61,7 +61,8 @@ function noSupportVerdict(c) {
     return { tier: 'free', badge: t('No support'),
       note: `${t('This way up it needs no fins, 0 g.')}${roughCaveat}${strengthCaveat}` };
   }
-  if ((c.bore ?? 0) === 0 && suggestCurBore > 0) {
+  // bore is null when Suggest ranked without fin builds (a huge part): unknown, no claim
+  if (c.bore === 0 && suggestCurBore > 0) {
     const grams = (c.volume ?? 0) * materialDensity / 1000;
     return { tier: 'holeclean', badge: t('Bores clean'),
       note: t("This way up the bores point up, so there's no support to pull out of a hole ({grams} g of fins, all on the outside).",
@@ -77,7 +78,10 @@ function renderSuggestions() {
     const row = document.createElement('button');
     row.className = 'btn suggest-row';
     const point = c.seating === 'point';
-    const overs = c.walls === 0 ? t('no fins') : tn('{n} fin', '{n} fins', c.walls);
+    // walls is null when Suggest ranked a huge part without fin builds: no count to show
+    // (a pose with no overhang at all still reads "no fins": regions comes from analysis)
+    const walls = c.walls ?? (c.regions === 0 ? 0 : null);
+    const overs = walls === null ? '' : ` · ${walls === 0 ? t('no fins') : tn('{n} fin', '{n} fins', walls)}`;
     // Rough holes = the small hole/slot/bore-top overhangs this pose leaves
     // unsupported (dropped slivers). Showing it is what makes a hole-friendly
     // pose legible: "Best · 12 rough" over "#3 · 561".
@@ -96,7 +100,7 @@ function renderSuggestions() {
     const tail = point ? ` · ${t('can’t print (on a point)')}` : roughTxt;
     row.innerHTML =
       `<span class="sr-rank">${i === 0 ? t('Best') : `#${i + 1}`}</span>` +
-      `<span class="sr-line">${c.height.toFixed(0)} mm · ${overs}${tail}${badge}</span>`;
+      `<span class="sr-line">${c.height.toFixed(0)} mm${overs}${tail}${badge}</span>`;
     if (point) row.classList.add('bad');
     if (verdict?.tier === 'free') row.classList.add('free');
     row.addEventListener('click', () => {
@@ -156,10 +160,12 @@ export function clearSuggestionMark() {
  * 15-35 s and froze the page doing it here. The Worker gets the same tunables an
  * Auto build sends, so it scores with the page's gap, pad and nozzle. A failure
  * retries once in a fresh worker, then leaves the button available to try again.
+ * The Worker reports progress after every pose (`onProgress(fraction)`), shown on
+ * the button so a long ranking reads as working, not stuck.
  */
 let rankId = 0;
 let cancelRanking = null;   // drops the ranking in flight; it then resolves to null
-function rankPoses(topo, thr) {
+function rankPoses(topo, thr, onProgress) {
   let w = null, attempts = 0, settled = false;
   const id = ++rankId;
   return new Promise((resolve, reject) => {
@@ -183,6 +189,7 @@ function rankPoses(topo, thr) {
         w = worker;
         worker.onmessage = ({data}) => {
           if (settled || w !== worker || data.id !== id) return;
+          if (data.progress !== undefined) { onProgress?.(data.progress); return; }
           if (data.error) failed(new Error(data.error)); else finish(data.ranked);
         };
         worker.onerror = (e) => { e.preventDefault(); if(w === worker) failed(new Error('Orientation worker failed')); };
@@ -205,7 +212,8 @@ el('suggest-orient').addEventListener('click', () => {
   // Walls the current pose stands inside a bore -- the baseline the "points the
   // bores up" verdict measures its win against.
   const curBore = (lastBuilt?.props ?? []).filter((q) => q.inBore).length;
-  rankPoses(topo, threshold).then((ranked) => {
+  const progress = (f) => { if (btn.disabled) btn.textContent = f === null ? t('Ranking…') : `${t('Ranking…')} ${Math.round(f * 100)}%`; };
+  rankPoses(topo, threshold, progress).then((ranked) => {
     // cancelled (hideSuggestions), or a different part was loaded while it ranked
     if (!ranked || topo !== topology) return;
     const { candidates, confidence } = ranked;

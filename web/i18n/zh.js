@@ -8,6 +8,12 @@
 // 中文没有复数变化，复数一律只写 other（Intl.PluralRules("zh") 恒返回 other）。
 
 export default {
+  "recognised small-hole ceilings are left unsupported to keep their openings clear; check bridging in the slicer": "识别出的小孔顶部不添加支撑，以保持孔口畅通；请在切片软件中检查桥接",
+  "{n} small-hole ceilings left unsupported for bridging — check the slicer preview and print settings.": {"other":"{n} 个小孔顶部不添加支撑，留作桥接 — 请检查切片预览和打印设置。"},
+  "none needed: small holes left for bridging": {"other":"无需支撑：小孔留作桥接"},
+  "Amber after generation: small-hole ceilings left for bridging": "生成后显示为琥珀色：留作桥接的小孔顶部",
+  "{n} small holes left for bridging": {"other":"{n} 个小孔留作桥接"},
+  "Shade small overhangs amber: area-based slivers and, after generation, small-hole ceilings left for bridging. Off hides their shading; the readout still counts them.": "将小悬垂显示为琥珀色：面积较小的区域，以及生成后留作桥接的小孔顶部。关闭会隐藏其着色；读数仍会统计它们。",
   "Full coverage": "全覆盖",
   "Draw": "绘制",
   "Places supports for you.": "自动为你放置支撑。",
@@ -581,4 +587,13 @@ export default {
   "Build volume, overhang, calibration, plugins, language and links.": "打印体积、悬垂角度、校准、插件、语言和链接。",
   "Part": "零件",
   "Fin settings": "支撑鳍设置",
+  "Your browser can't draw the 3D view: WebGL didn't start. Turn on hardware acceleration in the browser settings or update the graphics driver, then reload.": "你的浏览器无法绘制 3D 视图：WebGL 未能启动。请在浏览器设置中开启硬件加速或更新显卡驱动，然后重新加载页面。",
+  "The 3D view stopped drawing: the browser lost its graphics context (often a graphics driver reset). The numbers and export still work. Reload the page; if it keeps happening, update the graphics driver.": "3D 视图已停止绘制：浏览器丢失了图形上下文（通常是显卡驱动重置所致）。数值和导出仍可正常使用。请重新加载页面；如果反复出现，请更新显卡驱动。",
+  "Something didn’t get supported?": "有地方没有被支撑？",
+  "Copy settings": "复制设置",
+  "Copied": "已复制",
+  "Copy failed": "复制失败",
+  "Opens a GitHub issue filled in with this build’s settings and numbers (not your model: attach it there if you can)": "打开一个 GitHub issue，已填好本次生成的设置和数值（不含你的模型：如可以，请在那里附上）",
+  "Copy this build’s settings as JSON: with the model, they rebuild exactly these supports": "以 JSON 复制本次生成的设置：配合模型，可以精确重建这些支撑",
+  "too close to the part’s side wall — draw the line a little further from it": "离零件侧壁太近 —— 请把线画得离它远一点",
 };

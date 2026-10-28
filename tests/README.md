@@ -10,6 +10,10 @@ deno test --allow-read tests/
 
 ## What's pinned (and why it exists)
 
+**`hjort_sync.test.js`** -- the integration keeps upstream curved Draw geometry
+through real workers and retains the bare curved preview. It also pins per-pose
+triangle reuse and sending Auto geometry only when it changes or a worker restarts.
+
 **`base_reinforcement.test.js`, `cross_base.test.js`, `cross_thickness.test.js`** --
 the Hjort browser's optional FDM bases: independent thickness/spread/reach, actual
 body gauge nearly to the top, short/omitted blocked arms, unchanged contacts,
@@ -90,6 +94,22 @@ and the key edge cases (-0, half-micron rounding, NaN, huge coordinates, duplica
 - that wall runs **along the bore axis**, so it pulls out an open end;
 - no `bore` skip reason: a refusal is counted as `stub` / `blocked` / `buried`
   (the old `bore` count was mostly short runs, e.g. artichoke X30's 54).
+
+**`part_wall_ends.test.js`** -- a wall standing on the part keeps its ends off the
+part's side walls (GH #119: in a recessed box the walls ran to the box's end wall and
+welded). A wall run under a lip to 0.1 mm short of the end wall: parity probing passes
+that station, the outline measurement (`welds`) trims it. A DRAWN wall (Draw, and the
+Full fill pass) trims its ends the same way (`trimmedEnds`) when given the topology.
+
+**`small_holes.test.js`** -- automatic placement honours the existing tiny-hole
+coverage exemption: recognised circular bores stay clear in Auto and Full, while
+larger bores and neighbouring overhangs keep their supports. Procedural geometry
+checks the classifier boundary, shared-plugin reporting, unchanged highlighting,
+pose-local classification, cavity keep-clear volumes ending at the actual floor,
+nearby ceilings in Full mode and the explicit Draw path. Axially subdivided
+bores reproduce coincident ray hits on CAD mesh seams, with translated X/Y bores,
+two tessellations, both seating paths, and a larger supported control. This reuses
+the existing heuristic, not an exact diameter measurement or a general removability test.
 
 **`wedge_clear.test.js`** -- a wedge never runs through the part under the face it
 holds (GH #254: a channel at 45deg got a wedge under its upper plate straight through
@@ -274,6 +294,16 @@ same `stepObjects()` the app's worker output goes through):
 - the imported part runs through `analyze` + `buildFins` and gets a fin.
 Fixtures (`tests/fixtures/*.step`) are made with FreeCAD.
 
+**`rest.test.js`** -- `web/ui/rest.js`, the "run once the cursor rests" helper behind the Sway brace
+ghost: a burst of moves runs once with the last target after the pause; cancel (click, leaving the part) drops it.
+**`triindex.test.js`** -- Sway's lowestHit through the XY triangle grid (`web/triindex.js`,
+`web/swayhit.js`) against the full scan, `Object.is`-equal on 400 random rib boxes per scene
+over 8 scenes (hits and misses), with and without the rib's z bounds (the per-candidate box test).
+
+**`swaycrop.test.js`** -- Sway's cross ribs built from the cropped part (`web/swaycrop.js`)
+equal those built from the whole part, on random feet/leans/gauges over 5 scenes; a post click still
+gets both arms.
+
 **`sway.test.js`** -- sway braces (`web/sway.js`) on a 150 mm post (plain blocks,
 no stress models needed):
 - a tall part gets braces, watertight, and the **rib never fuses** into the part;
@@ -303,3 +333,44 @@ ordinary/squat/wedge/Sway bodies and interface contacts, clearance, removal rang
 opt-in-to-legacy reset and STL/component-3MF export on a synthetic metre-high post.
 The browser toggle starts off; legacy geometry references are unchanged. Physical
 adhesion and tall-print stability still need comparison prints.
+
+**`arc.test.js`** — arc walls (`web/prop/arc.js`): a slot through a tube's wall
+(`fixtures/gen_slot.py`: Ø30 with a 1.6 mm wall, Ø50 with 2.5 mm) gets ONE wall along its
+ceiling in Auto and in Full, bending, every station inside the strip, ≥ 95% of the ceiling
+right over it and nothing inside the part. The same slot tilted 30° slopes, so no region
+takes an arc (a slope is downhill.js's).
+
+**`end_rows.test.js`** — flush end rows as a judged candidate (`web/prop/endrows.js`): a tilted
+cube wins its four flush walls in the race; tshape at X60 (sparse) keeps its three flush
+walls on a judge tie, as `endRows:false` builds them; a portal
+keeps its wedge (the race's `hold`) where the mid-strip rows would serve its patch.
+
+**`rim.test.js`** — rim walls (`web/prop/rim.js`): a ledge off one edge, whose rows stop
+4 mm short of its free edge, gets a wall under that edge in pieces no longer than
+`RIM.pieceLen` and none along the attached edge; `rimWalls:false` and `raster:false`
+build none; a tilted face (tube X25) gets none and keeps its 4 walls; a deck laid on two
+unwelded posts reads as attached there and takes no rim.
+
+**`circular.test.js`** — local circular/annular measurements and conical-recess
+placement (`web/prop/circular.js`). `_circular.js` generates publishable closed
+fixtures independently of any supplied project. Checks translation, duplicate
+instances, Z rotations 0/5/15/30/90°, triangle order, tessellation, unchanged
+recesses on different-height bodies, genuinely different recesses, coverage
+settings, Full mode, nearby-context phase, closed meshes and shared-adapter
+agreement, including a neighbouring exempt small bore in either region order.
+Ellipses and incomplete rings retain their existing path. Circle
+counts are derived from geometry; the tests compare instances rather than pin
+an observed count. Run `deno test -A tests/circular.test.js` during iteration.
+
+**`report.test.js`** — the "Something didn't get supported?" report (`web/report.js`,
+local issue 064): the settings JSON a user files rebuilds the same fins from their file.
+A page-like request (a pose, settings off their defaults; Full coverage with the island
+starts the page passes) goes through `JSON.stringify`/`parse` and the engine is reset to
+its defaults before `replayReport`, which must give the same support and pad triangles
+and the same coverage numbers -- dropping the tunables from the JSON fails it. A part at
+150 % replays at its scale; the wrong scale, another mesh or an unknown version is
+refused. The issue link fills the `coverage-report.yml` form's `summary` and `settings`
+fields, its JSON parses back whole, and a request too long for a link points at Copy
+settings instead. Replay takes the mesh the page built on: a file the import changed
+(units, a 3MF's transforms or merged objects, STEP, negative-part cuts) must be brought to
+that mesh first, or the size / triangle-count check refuses it.

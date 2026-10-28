@@ -1,3 +1,4 @@
+import { partTriangles } from './print-space.js';
 /**
  * SWAY BRACES -- buttress ribs that keep a TALL part from drifting, sagging and
  * wobbling as it grows.
@@ -33,8 +34,10 @@
 import { findWallPatches, manualPatchAtFace, patchProbe, patchPoint, tAtZ, zAt, MAX_LEAN_DEG } from './planes.js';
 import { insidePart, triClosest } from './inside.js';
 import { kissEnds } from './kiss.js';
-import { braceCrossRib } from './prop/brace.js';
+import { braceCrossRib, BRACE } from './prop/brace.js';
 import { PROP } from './prop/config.js';
+import { clip, lowestHit } from './swayhit.js';
+import { cropForRib } from './swaycrop.js';
 import { loftExtrude, ribbon, roundedPolygon } from './solids.js';
 
 export const SWAY = {
@@ -134,32 +137,7 @@ function settings(opts = {}) {
 }
 
 /** The part's triangles in print space, as a flat array. */
-function printTriangles(topo, rot, offset) {
-  const { pos, nFaces } = topo;
-  const a = new Float64Array(nFaces * 9);
-  for (let i = 0; i < a.length; i += 3) {
-    const x = pos[i], y = pos[i + 1], z = pos[i + 2];
-    a[i] = rot[0] * x + rot[3] * y + rot[6] * z + offset.x;
-    a[i + 1] = rot[1] * x + rot[4] * y + rot[7] * z + offset.y;
-    a[i + 2] = rot[2] * x + rot[5] * y + rot[8] * z + offset.z;
-  }
-  return a;
-}
 
-/** Sutherland-Hodgman: keep the part of `poly` where `f(v) >= 0`. */
-function clip(poly, f) {
-  const out = [];
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i], b = poly[(i + 1) % poly.length];
-    const fa = f(a), fb = f(b);
-    if (fa >= 0) out.push(a);
-    if ((fa >= 0) !== (fb >= 0)) {
-      const t = fa / (fa - fb);
-      out.push(a.map((v, k) => v + (b[k] - v) * t));
-    }
-  }
-  return out;
-}
 
 /** Push a closed solid, flipping the winding outward if its signed volume is negative. */
 function pushSolid(local, out) {
@@ -197,40 +175,6 @@ function frameOf(p) {
   const toWorld = (s, uu, z) => [nh.x * s + p.u.x * uu, nh.y * s + p.u.y * uu, z];
   const sOf = (q) => q[0] * nh.x + q[1] * nh.y;
   return { nh, toWorld, sOf };
-}
-
-/**
- * The lowest z at which any part triangle crosses the volume the rib would
- * occupy, or Infinity. Exact per triangle: clip to the rib's slab across the
- * face, then against the rib's own (s, z) outline -- the same "does anything
- * cross the volume" question the old fins.js leaning fin asked of its walls, for
- * a tapered outline.
- */
-function lowestHit(tris, fr, uLo, uHi, outline) {
-  let best = Infinity;
-  const v = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < tris.length; i += 9) {
-    let umin = Infinity, umax = -Infinity;
-    for (let k = 0; k < 3; k++) {
-      const x = tris[i + k * 3], y = tris[i + k * 3 + 1], z = tris[i + k * 3 + 2];
-      v[k][0] = x * fr.nh.x + y * fr.nh.y;
-      v[k][1] = x * fr.uDir.x + y * fr.uDir.y;
-      v[k][2] = z;
-      if (v[k][1] < umin) umin = v[k][1];
-      if (v[k][1] > umax) umax = v[k][1];
-    }
-    if (umax < uLo || umin > uHi) continue;
-    let poly = v.map((q) => q.slice());
-    poly = clip(poly, (q) => q[1] - uLo);
-    poly = clip(poly, (q) => uHi - q[1]);
-    for (const f of outline) {
-      if (poly.length < 2) break;
-      poly = clip(poly, f);
-    }
-    if (poly.length < 2) continue;
-    for (const q of poly) if (q[2] < best) best = q[2];
-  }
-  return best;
 }
 
 /**
@@ -345,7 +289,14 @@ export function buildSwayRib(p, uc, partTris, topo, rot, offset, opts = {}) {
         (q) => q[0] - (a + slope * (q[2] - lo) - 0.05),
         (q) => (sOut(q[2]) + 0.1) - q[0],
       ];
-      hit = Math.min(hit, lowestHit(partTris, fr, uc - th / 2 - 0.3, uc + th / 2 + 0.3, outline));
+      // s bounds of this band's outline: its inner edge is a straight line, its outer edge
+      // piecewise linear between the band heights, so the ends and knots are enough.
+      const zA = i === 0 ? -0.1 : lo, zB = i === heights.length - 2 ? H + 0.3 : hi;
+      const inner = (z) => a + slope * (z - lo) - 0.05;
+      let sHi = Math.max(sOut(zA), sOut(zB));
+      for (const z of heights) if (z > zA && z < zB) sHi = Math.max(sHi, sOut(z));
+      hit = Math.min(hit, lowestHit(partTris, fr, uc - th / 2 - 0.3, uc + th / 2 + 0.3, outline,
+                                    Math.min(inner(zA), inner(zB)), sHi + 0.1, zA, zB));
     }
     if (hit === Infinity) break;
     if (S.manualFit) break; // Keep the clicked feature's height; retry with a larger base.
@@ -364,7 +315,7 @@ export function buildSwayRib(p, uc, partTris, topo, rot, offset, opts = {}) {
     (q) => (SWAY.footH + 0.2) - q[2],
     (q) => q[0] - (sIn(0) - 0.05),
     (q) => (sFootOut + 0.1) - q[0],
-  ]);
+  ], sIn(0) - 0.05, sFootOut + 0.1, -0.1, SWAY.footH + 0.2);
   if (footHit !== Infinity) {
     return { ok: false, reason: 'the part’s base spreads out under this face, so there is no room on the plate for the brace’s foot' };
   }
@@ -482,9 +433,12 @@ export function buildSwayRib(p, uc, partTris, topo, rot, offset, opts = {}) {
     // a rib leaning less than the edge would part from it toward the top.
     const crossOk = Math.abs(slope) <= 1 + 1e-6;
     const clearArm = (t) => (opts.crossClear ? opts.crossClear(t) : true);
+    // Only the part near the foot matters to the arms; the square covers the longest reach
+    // plus the clearances and the flange width (see swaycrop.js).
+    const near = crossOk ? cropForRib(partTris, o, Math.max(BRACE.minReach, D0) + 2 * PROP.sideClear + PROP.footMin + th + 1, lean, 0, H + PROP.sideClear) : partTris;
     for (const sgn of crossOk ? [1, -1] : []) {
       const d = [p.u.x * sgn, p.u.y * sgn], start = out.length;
-      const c = braceCrossRib(out, partTris, o, d, 0, H, D0, lean, clearArm, opts.crossRise, th);
+      const c = braceCrossRib(out, near, o, d, 0, H, D0, lean, clearArm, opts.crossRise, th);
       if (!c) continue;
       cross++;
       arms.push({ a: o, b: [o[0] + d[0] * c.reach, o[1] + d[1] * c.reach, 0], th: c.th,
@@ -724,7 +678,7 @@ export function buildSwayBraces(topo, result, rot, opts = {}) {
   // to build their own records, and an undefined here threw on the first part too
   // short to brace.
   const none = (reason) => ({ triangles: [], count: 0, tines: 0, skipped: 0, ribs: [], reason });
-  const partTris = printTriangles(topo, rot, result.offset);
+  const partTris = partTriangles(topo, rot, result.offset);
   let partTop = 0;
   for (let i = 2; i < partTris.length; i += 3) if (partTris[i] > partTop) partTop = partTris[i];
   if (partTop < SWAY.minPartH) return none(`the part is only ${partTop.toFixed(0)}mm tall, too short to sway`);
@@ -778,14 +732,14 @@ export function buildSwayBraces(topo, result, rot, opts = {}) {
 
 // Patches per pose, so a click in Draw doesn't re-run the face search.
 const patchCache = new WeakMap();
-function patchesFor(topo, rot, offset) {
+function patchesFor(topo, rot, offset, supplied = null) {
   const key = `${Array.from(rot).join(',')}|${offset.x},${offset.y},${offset.z}`;
   const hit = patchCache.get(topo);
   if (hit && hit.key === key) return hit;
   const patches = findWallPatches(topo, rot, offset);
   const byFace = new Map();
   for (const p of patches) for (const f of p.faces) if (!byFace.has(f)) byFace.set(f, p);
-  const partTris = printTriangles(topo, rot, offset);
+  const partTris = supplied ?? partTriangles(topo, rot, offset);
   const entry = { key, patches, byFace, partTris, manual: new Map() };
   patchCache.set(topo, entry);
   return entry;
@@ -812,7 +766,7 @@ export function swayAtFace(topo, result, rot, faceIndex, point, opts = {}, avoid
   // advisory here: it builds and reports `stilt` for the readout to mention.
   const cap = Number.isFinite(opts.maxHeight) ? opts.maxHeight : Infinity;
   opts = { allowStilt: true, ...opts, maxHeight: opts.full ? cap : Math.min(point[2], cap) };
-  const { byFace, partTris, manual } = patchesFor(topo, rot, result.offset);
+  const { byFace, partTris, manual } = patchesFor(topo, rot, result.offset, opts.partTris);
   const fittedPatch = (face) => {
     if (manual.has(face)) return manual.get(face);
     const found = manualPatchAtFace(topo, rot, result.offset, face);

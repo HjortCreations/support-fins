@@ -11,7 +11,8 @@
  * A face is HELD (reachOf) when a wall-top point lies within R of its centroid in
  * plan and 0..1.5 mm below it, or it sits on the plate (z < PLATE_Z).
  */
-import { insidePart } from '../inside.js';
+import { surfaceHitsAt } from '../prop/surface.js';
+import { seatedPartTris } from './seating.js';
 
 export const PLATE_Z = 0.6;   // a face this low is held by the plate itself
 
@@ -61,6 +62,10 @@ const LOW_Z = 0.82;
  * per face, since a curved underside runs from the plate up through it.
  */
 export function classify(topo, res, rot) {
+  // A generation's placement view carries the classification of the ORIGINAL
+  // overhangs. Reuse it across races and fill; never cache on analyze's mutable
+  // scratch buffers or on the topology (a later build may have a different pose).
+  if (res.coverageClasses) return res.coverageClasses;
   const { pos, nFaces, adjA, adjB, nrm, area } = topo;
   const off = res.offset;
   const cls = new Uint8Array(nFaces);
@@ -80,7 +85,27 @@ export function classify(topo, res, rot) {
     let p = patches.get(r); if (!p) patches.set(r, (p = []));
     p.push(f);
   }
-  const inside = (x, y, z) => insidePart(topo, rot, off, x, y, z);
+  // These few hole-recognition probes often land exactly on a CAD tessellation
+  // seam. Counting each incident triangle as a separate crossing can turn air
+  // into solid (or invent a floor). Use the existing seated vertical probes,
+  // count a coincident surface once, and cancel opposite-facing tangent hits.
+  // Keep this local: automatic exclusion must not change collision predicates.
+  let tris;
+  const inside = (x, y, z) => {
+    const hits = surfaceHitsAt(tris ??= seatedPartTris(topo, rot, off), x, y).filter(([h]) => h >= z - 1e-9).sort((a, b) => a[0] - b[0]);
+    let crossings = 0;
+    for (let i = 0; i < hits.length;) {
+      const height = hits[i][0];
+      let up = false, down = false;
+      do {
+        up ||= hits[i][1] > 0;
+        down ||= hits[i][1] < 0;
+        i++;
+      } while (i < hits.length && Math.abs(hits[i][0] - height) < 1e-7);
+      if (up !== down) crossings++;
+    }
+    return (crossings & 1) === 1;
+  };
   for (const faces of patches.values()) {
     // plan extent across the patch's minor axis (2D PCA of its vertices)
     const pts = [];
@@ -160,4 +185,54 @@ export function classify(topo, res, rot) {
     }
   }
   return cls;
+}
+
+/**
+ * Automatic placement targets, without changing the caller's red/highlight mask
+ * or removing any geometry from collision/floor probes. classify labels whole
+ * connected overhang patches, so a kept region is either a hole or not a hole.
+ * The excluded face mask also stops wedge/curved passes, whose targets can grow
+ * beyond analyze's kept regions, from putting a wall back inside a small bore.
+ */
+export function automaticTargets(topo, result, rot) {
+  const coverageClasses = classify(topo, result, rot);
+  const excludedSupportFaces = Uint8Array.from(coverageClasses, (c) => c === HOLE ? 1 : 0);
+  const regions = result.regions.filter((r) => !excludedSupportFaces[r.faces[0]]);
+  const excludedSupportTris = [], excludedSupportVolumes = [];
+  if (excludedSupportFaces.some(Boolean)) {
+    const tris = seatedPartTris(topo, rot, result.offset);
+    for (let f = 0; f < topo.nFaces; f++) if (excludedSupportFaces[f]) {
+      for (let k = 0; k < 9; k++) excludedSupportTris.push(tris[f * 9 + k]);
+      const a = Array.from(tris.slice(f * 9, f * 9 + 3));
+      const b = Array.from(tris.slice(f * 9 + 3, f * 9 + 6));
+      const c = Array.from(tris.slice(f * 9 + 6, f * 9 + 9));
+      const x = (a[0] + b[0] + c[0]) / 3, y = (a[1] + b[1] + c[1]) / 3;
+      const z = (a[2] + b[2] + c[2]) / 3;
+      // The actual upward-facing floor, not another diameter or cavity rule.
+      // A triangular prism conservatively reserves the space below this roof
+      // in Full's existing triangle-box collision grid. Keep the source intact.
+      let floor = -Infinity;
+      for (const [h, nz] of surfaceHitsAt(tris, x, y)) {
+        if (nz > 0 && h < z - 1e-6) floor = Math.max(floor, h);
+      }
+      if (!Number.isFinite(floor)) continue;
+      const A = [a[0], a[1], floor], B = [b[0], b[1], floor], C = [c[0], c[1], floor];
+      excludedSupportVolumes.push(a, b, c, A, B, C,
+        a, b, B, a, B, A, b, c, C, b, C, B, c, a, A, c, A, C);
+    }
+  }
+  return {
+    ...result, regions, coverageClasses, excludedSupportFaces, excludedSupportTris, excludedSupportVolumes,
+    smallHoleRegions: result.regions.length - regions.length,
+  };
+}
+
+// A fill/row line can cross a ceiling it was not aimed at. Test its settled
+// contact stations against the excluded surfaces, while retaining the COMPLETE
+// model for every floor and clearance probe. Draw's half-mm settling allowance
+// is used here too; this is a target veto, not another hole-size heuristic.
+export function touchesSmallHole(result, line) {
+  const tris = result.excludedSupportTris;
+  return !!tris?.length && line.some((p) => surfaceHitsAt(tris, p[0], p[1])
+    .some(([z]) => Math.abs(z - p[2]) <= 0.5));
 }

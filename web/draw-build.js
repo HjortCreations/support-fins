@@ -1,3 +1,5 @@
+import { partTriangles } from './print-space.js';
+export { printTriangles } from './print-space.js';
 /** Pure hand-placement engine. Used in workers by the live and parked models. */
 import { applyTunables, FIN } from "./fins.js";
 import { PROP } from "./prop.js";
@@ -6,16 +8,6 @@ import { swayAtFace } from "./sway.js";
 import { planGrid } from "./fins/tall.js";
 import { baseObstacle, reinforceBuiltBases } from "./base-reinforcement.js";
 
-export function printTriangles(topo, rot, offset) {
-  const out = new Float64Array(topo.pos.length), p = topo.pos;
-  for (let i = 0; i < p.length; i += 3) {
-    const x = p[i], y = p[i + 1], z = p[i + 2];
-    out[i] = rot[0] * x + rot[3] * y + rot[6] * z + offset.x;
-    out[i + 1] = rot[1] * x + rot[4] * y + rot[7] * z + offset.y;
-    out[i + 2] = rot[2] * x + rot[5] * y + rot[8] * z + offset.z;
-  }
-  return out;
-}
 export function autoSupports(built, gone = []) {
   const removed = new Set(gone),
     braces = [],
@@ -43,7 +35,7 @@ export function buildDrawn(
   external = [],
 ) {
   applyTunables(options.tunables);
-  const tris = partTris ?? printTriangles(topo, rot, result.offset);
+  const tris = partTris ?? partTriangles(topo, rot, result.offset);
   const built = { triangles: [], fins: [] },
     items = [],
     auto = options.auto ?? null,
@@ -88,14 +80,14 @@ export function buildDrawn(
   for (const w of requests) {
     const r = w.kind === "sway"
       ? swayAtFace(topo, result, rot, w.face, w.a, {
-        ...options.sway,
+        ...options.sway, partTris: tris,
         full: !w.capped,
         fitFeature: w.fitFeature === true && PROP.tineDir !== "vertical",
         crossAbove: FIN.baseStyle === "cross" && PROP.tineDir !== "vertical"
           ? Infinity
           : options.sway?.crossAbove,
       }, { braces, walls })
-      : drawnWall(w.a, w.b, tris, 0, drawOpts);
+      : drawnWall(w.a, w.b, tris, 0, { ...drawOpts, through: w.through });
     if (w.kind === "sway" && r.ok) {
       grid.add(built.triangles.slice(gridded));
       gridded = built.triangles.length;

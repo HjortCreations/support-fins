@@ -29,6 +29,7 @@ export class LatestWorker {
     this.worker?.terminate();
     this.worker = null;
     this.sentModel = null;
+    this.sentAuto = undefined;
     this.active?.resolve(null);
     this.active = null;
     for (const q of this.pending.values()) q.resolve(null);
@@ -46,6 +47,7 @@ export class LatestWorker {
       this.worker?.terminate();
       this.worker = null;
       this.sentModel = null;
+    this.sentAuto = undefined;
       this.active = null;
       if (this.latest.get(current.channel) === current.id) {
         current.attempts = 1;
@@ -62,6 +64,7 @@ export class LatestWorker {
     this.worker?.terminate();
     this.worker = null;
     this.sentModel = null;
+    this.sentAuto = undefined;
   }
   pump() {
     if (this.active || !this.pending.size) return;
@@ -91,6 +94,9 @@ export class LatestWorker {
           );
           this.pump();
         };
+        worker.onmessageerror = () => {
+          if (this.worker === worker) this.fail(new Error('Background geometry reply could not be read'));
+        };
         worker.onerror = (e) => {
           e.preventDefault?.();
           if (this.worker === worker) {
@@ -109,7 +115,14 @@ export class LatestWorker {
         delete model._vgraph;
         delete model._insideGrid; // This cache contains functions; the worker rebuilds it.
       }
-      this.worker.postMessage({ id: q.id, model, job: q.job });
+      let job = q.job, update = {};
+      if (job.options && Object.hasOwn(job.options, 'auto')) {
+        const { auto, ...options } = job.options;
+        if (this.sentAuto !== auto) update.autoBuild = auto;
+        job = { ...job, options: { ...options, useAuto: !!auto } };
+        this.worker.postMessage({ id: q.id, model, job, ...update });
+        this.sentAuto = auto;
+      } else this.worker.postMessage({ id: q.id, model, job });
       this.sentModel = this.model;
     } catch (error) {
       this.fail(error);

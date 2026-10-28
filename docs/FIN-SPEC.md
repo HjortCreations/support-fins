@@ -17,6 +17,40 @@ A fin with no tines only holds the part in one direction. The part falls *away* 
 sideways — Slant3D demos a real cube that did exactly that, mid-print. **Tines are the
 entire point, not a refinement.**
 
+## Small holes and automatic placement
+
+Auto and Full coverage leave a recognised tiny-hole ceiling unsupported, using
+the existing `fins/coverage.js` HOLE classification (nominally a bore around 6 mm
+or smaller). A wall can fit inside such an opening but be impossible to reach
+and remove. The exclusion is shared by the normal, raster, downhill, wedge,
+short-wall and fill passes; curved tracing cannot grow back onto excluded faces.
+The full model remains available for collision checks. After automatic generation,
+the ceiling is highlighted amber, separately labelled from area-based slivers.
+Highlight small overhangs hides both amber categories when disabled; exempt
+ceilings do not turn red. Before generation, with supports off, and in Draw,
+the original overhang analysis supplies the colours. Larger bores still get
+supports, and Draw remains an explicit choice.
+
+Containment probes for this classification use the full seated model and count
+coincident triangle hits as one surface. Opposite-facing hits at a tangent cancel.
+This keeps a probe on a tessellation seam from treating bore air as solid or
+inventing a floor; it does not change the general collision predicates.
+
+Full coverage also reserves the space between each excluded ceiling triangle
+and the model's upward-facing floor in its existing collision grid. These
+keep-clear volumes are computed once with the classification and never emitted
+as supports or credited as held area. This prevents removal of the trapped wall
+from opening a new route through the cavity for supports aimed elsewhere.
+
+The readout reports recognised small-hole ceilings left for bridging separately
+from overhangs where placement failed. If every retained region is exempt and
+there is no other placement or seating failure, the Fins row says "none needed"
+rather than "none possible". Plugin stats expose `smallHoleRegions`
+(zero when none). Check the slicer preview and print settings: exclusion does not
+guarantee a successful bridge. This is the existing heuristic, not an exact
+diameter or extraction-path test. It measures the selected overhang band, so its
+recognition also depends on the overhang threshold and mesh geometry.
+
 ## Dimensions
 
 | feature | value | rationale |
@@ -336,6 +370,74 @@ a mess"), and a 45° cleat sole needs walls down its slope that cross the one al
 | clearance | `sideClear` (0.35) off the part (none inside it); off every support but its own two walls | a fused tie doesn't break away from the part |
 | order | after the ribs | ties don't take plate or room from walls or ribs |
 
+## Circular recess placement — `web/prop/circular.js`
+
+Complete, concentric circular boundaries with a straight radial profile have a
+shared local measurement: centre, inner/outer radius, radial heights and angular
+extent. The fit requires at least 12 boundary vertices, no missing sector over
+30°, and residuals within `max(0.002 mm, radius × 0.0001)`. Ellipses, partial
+boundaries, irregular rims and curved radial profiles retain their existing path.
+Flat circles can be measured; the additional placement currently applies to
+sloped annular recesses with room for the existing minimum wall span.
+
+Radial candidates derive their count from the existing coverage pitch, an outer
+edge pitch no wider than `maxUnsupportedSpan`, and foot clearance at the inner
+radius. Thus Sparse cannot remove useful supports merely to make circular counts
+agree; Dense can request more. No observed fin count is a preset. The local rim
+chord, or the area centroid of nearby geometry below the ceiling when asymmetric,
+defines the angular phase. A symmetric circle can change phase without changing
+its count. All measurements and intermediate placement remain double precision.
+
+Candidates are sampled at half the normal station step, then use the usual
+part-attached/plate builder, settling, tine generation and solid-clearance checks
+against the **complete** model. They compete against the existing placement on
+held area and lowest grip, including neighbouring faces. An equal-area candidate
+may win; a worse one retains the original layout, including useful baseline walls
+that fit beside it. `raster: false` continues to disable all placement races.
+
+This changes default geometry for accepted circular recesses. It does not
+redistribute already built supports or solve spacing across obstructed arcs.
+Related to GitHub #50; general organic and complex curved placement remains open.
+
+## Arc walls (Auto and Full) — `web/prop/arc.js`
+
+Not printed yet. One wall along a level overhang that curves in plan: a slot cut through
+a tube's wall, whose ceiling is a strip the wall's thickness wide bent round the tube's
+axis. Its faces point straight down, so it has no slope for downhill walls; the patch path
+read it as a plane and laid straight tracks, which only cut across a bending strip
+(Ø30 tube, 1.6 mm wall, 22 mm slot: no line at all; Ø50, 2.5 mm: pieces, 71% of the
+ceiling right over a wall in Full). The wall itself is the ordinary one (part-attached
+here: it stands on the slot's sill).
+
+| feature | value | rationale |
+|---|---|---|
+| strip | the region rises ≤ `contourSlopeMin` × `ARC.maxWidth` (**0.9 mm**) and is ≤ **6 mm** across at every station (`ARC.maxWidth`) | one wall then has each edge within 3 mm, half the 6 mm held rule; wider bands keep rows. The level test is the whole region's, not the line's: on a sloping chamfer an arc can run along a contour and read level (ssdMounts-Chamfer X60 lost 96 → 11%) |
+| open | at least **30°** of the circle left open (`ARC.minGap`) | complete rings are circular.js's (it takes gaps up to 30°) |
+| line | a least-squares circle through the region's points gives a centre; stations **1 mm** apart round it (`stationStep`), each midway between the strip's edges along the radius, probed **0.05 mm** apart (`ARC.probe`) | the vertices alone are too sparse: a station seeing one edge's vertices sat 0.5 mm off the middle of a 1.6 mm strip |
+| bend | > **10°** (`CURVED.minBend`, read by `lineBend`) | a straight strip stays the patch path's, unchanged |
+| race | against the region's split tracks, like a small tube (`prop/rival.js`): the one holding more overhang stays, and the arc keeps a **tie** | the straight tracks often hold the same by the 12 mm reach while standing under a third of the strip |
+| result | the four test slots (Ø24–50, 1.2–2.5 mm walls, 20–40 mm wide): one wall each, Auto and Full, 95–100% of the ceiling right over it, top 0.2 mm under, flanks ≥ 0.7 mm off; the 864-case sweep byte-identical | |
+
+## Rim walls (Auto and Full) — `web/prop/rim.js`, `web/prop/judge.js`
+
+Not printed yet. Local issue 062 / #269: rows cross a patch one way, so along an edge
+they don't run parallel to, each stops at the edge and the outline between two row ends
+hangs free -- it curls or droops (a cable reel's stadium flange: its curved flanks bare
+all round, yet 100% by the 6 mm held rule). A rim wall stands under that outline and the
+rows stop short of it. Holding the edge takes precedence over crossing the slicer's
+bridge there, so a rim may run along the bridge lines (Matthew).
+
+| feature | value | rationale |
+|---|---|---|
+| region | level: most of its area within **10°** of flat (`RIM.levelDeg`) | a sloped patch's rows already run out to its edges; a rim round a tilted face only rings it (tube X25: 8 walls for 4) |
+| free edge | the region meets part going UP, a sliver below `MIN_REGION_AREA`, or nothing; not a kept overhang face, not part going DOWN (by the face across the edge, or the part 0.5 mm out and 0.5 mm under it -- a deck laid on an unwelded post), not at the bed (< `minHeightSquat`) | the layer builds out from part that goes down |
+| line | stations **1 mm** apart (`stationStep`), **`edgeInset`** in from the edge | as a flush end row |
+| pieces | ≤ **40 mm** long (`RIM.pieceLen`), ≤ **90°** of turn (`RIM.pieceTurn`), **1.5 mm** apart (`RIM.pieceGap`) | a closed ring round a flange can't be pulled out; an arc can |
+| rows | every station within `th` + `sideClear` of the rim dropped (the row split into its runs) | rows bridge to the rim instead of fusing into it |
+| race | per region against what the earlier races built (raster and circular swaps keep theirs), scored by the judge: held = within a **2 mm** cantilever past a wall face (provisional, lip coupon) or bridged between anchors ≥ **135°** apart within `maxUnsupportedSpan` + a wall; must hold more AND at least **0.01 mm² per mm³** added (`JUDGE.price`, provisional) | the 6 mm held rule can't tell a bridge from a cantilever |
+| result | cable reel upright 97.3 → 100% held (+28 g, 33 → 49 walls); 864-case sweep: 851 byte-identical, +7 g overall | |
+| switch | `opts.rimWalls === false` or `opts.raster === false`: off | |
+
 ## Downhill walls (Auto and Full) — `web/prop/downhill.js`, `web/fins/downhill.js`
 
 Not printed yet. Issue #25: walls that run down an overhang and follow it to the plate,
@@ -430,6 +532,16 @@ The extra half-tip, `max(0, (tip − 0.6) / 2)`, is added to the reach: 0.15 at 
 that extra half-tip): at a fixed 0.6 a 2.0 nozzle's 3 mm tip and 2.5 mm tines hung 1.2 mm
 past the part's edge -- tabs out of the wall's side (cube at X30). The tip's face stays
 0.3 mm inside the edge at every nozzle; the wider wall body below it may reach past.
+The flush end row is a **candidate the judge races** (`web/prop/endrows.js`, local issue
+062): per region, the mid-strip rows against the same rows with each free end's row moved
+out flush -- one more row, never doubled (#384) -- and the flush layout stays unless
+the judge (`web/prop/judge.js`) scores the mid-strip rows higher -- a tie keeps flush, no
+plastic price. It replaced a slope cutoff (`PROP.edgeFlatDeg`, 45 deg; a cube at X35-X44
+kept a 6.7 mm strip bare along each side edge, #269). **With Sway on, 30 deg**
+(`PROP.edgeFlatDegSway`): the candidate is not offered past it -- the flush wall stands at
+the foot of the upright side a brace needs, ~5 mm of it, so the braces win there. A brace
+placed by hand with Sway off is still kept off the flush walls -- tick Sway to give the
+braces those columns.
 The plugins build at 0.4 for now. The comb's scan step follows the tine
 width, so a 0.2 comb can land a tine or two fewer. The nozzle is a printer setting:
 remembered across visits, left alone by a loaded session.

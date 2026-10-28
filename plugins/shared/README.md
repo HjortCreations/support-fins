@@ -8,7 +8,8 @@ A fix on the site reaches a plugin the next time it is built.
 engine/fins_entry.js    posed triangle soup in (mm, z up) -> fin + bed-pad triangles out,
                         plus `pieces` (which triangles are which fin, for a host that
                         shows one object per fin), `overFaces` and `smallFaces` (the
-                        faces the site paints red, and amber: too small to fin)
+                        input-face indices the site paints red and amber after generation;
+                        amber includes area-based slivers and small holes left for bridging)
 engine/draw_entry.js    Draw mode: the same soup + two points -> one hand-drawn wall
                         (web/draw.js drawnWall, called the way the site calls it)
 engine/seat.js          what both entries do first: centre + snap the part, set the
@@ -20,7 +21,9 @@ engine/options.json     the settings every plugin dialog is built from: key, typ
                         by tests/options.test.js; fins_entry.js takes its defaults from it.
                         A host builds its dialog from it and passes the values through
                         optionsFromDialog() (and optionVisible() for show/hide; from Python,
-                        host_options / host_visible), never by hand
+                        host_options / host_visible), never by hand. Its user-facing
+                        reference, docs/PLUGIN-CONFIG.md, is written by options_doc.js
+                        (tests/options_doc.test.js fails when it is stale)
 engine/report.js        the one-line result (walls, tines, overhangs not reached, floating
                         pieces) for JS hosts (the CLI); Python hosts' host_report says
                         the same words

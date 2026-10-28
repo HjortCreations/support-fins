@@ -22,7 +22,7 @@ import {
   drawnTris, drawnMesh, drawMaterial, drawShown, clearPreview, rebuildDrawn, manualPending,
 } from './walls.js';
 import { finsVisible, finMode, autoLike, baseTunables } from './settings.js';
-import { topology, rotM3, lastResult, updateFit } from './part.js';
+import { topology, rotM3, lastResult, updateFit, setSmallHoleHighlight } from './part.js';
 import { scheduleParked } from './parkedbuild.js';
 
 export let finMesh = null;
@@ -81,11 +81,18 @@ export function activeWalls() {
 let finGen = 0;              // bumped per request; a reply with a stale id is ignored
 let finT0 = 0;               // start time of the in-flight build, for the readout timing
 let lastOpts = null;
+let buildSource = null;
+const currentBuild = () => finsVisible && buildSource?.topology === topology
+  && buildSource?.result === lastResult && buildSource?.mode === finMode;
 let finSpinnerTimer = null;  // shows the spinner only if a build runs past ~1s
 let finBusy = false;         // a worker build is outstanding (used to supersede it)
 /** A worker build is outstanding: the fins on screen are the last settings', not
  *  the current ones -- Export waits, so a file never carries the wrong ones (#279). */
 export const buildPending = () => finBusy || manualPending();
+/** The build on screen and the request + analysis it came from, for a coverage
+ *  report (ui/report.js) -- null while a newer one is pending or none is shown. */
+export const builtRequest = () => (currentBuild() && !finBusy && lastBuilt && lastOpts
+  ? { built: lastBuilt, opts: lastOpts, result: buildSource.result } : null);
 
 // Reveal the spinner only for builds that actually run long, so a sub-second
 // rebuild never flashes it. Cleared the moment the build lands (applyBuilt).
@@ -163,31 +170,87 @@ export function swayOpts() {
 }
 
 function supersedeBuild() {
-  if(finBusy)geometryQueue.dispose();
-  geometryQueue.cancel('auto');finBusy=false;
+  if (finBusy) geometryQueue.dispose();
+  geometryQueue.cancel('auto');
+  finBusy = false;
+  buildSource = null;
 }
 export async function refreshFins() {
+  setSmallHoleHighlight(null);
   scheduleParked();
-  if(!finsVisible||!lastResult||!topology){
-    finGen++;supersedeBuild();if(!topology){geometryQueue.dispose();geometryQueue.model=null;}clearSpinner();reportTask('auto',false);
-    for(const m of [finMesh,padMesh])if(m){scene.remove(m);m.geometry.dispose();}
-    finMesh=padMesh=null;finTris=padTris=[];clearFinHover();forgetFins();
-    if(removeMode)cancelRemove();clearPreview();rebuildDrawn();updateReadout(null);return;
+  if (!finsVisible || !lastResult || !topology) {
+    finGen++;
+    supersedeBuild();
+    if (!topology) {
+      geometryQueue.dispose();
+      geometryQueue.model = null;
+    }
+    clearSpinner();
+    reportTask('auto', false);
+    for (const m of [finMesh, padMesh]) {
+      if (m) {
+        scene.remove(m);
+        m.geometry.dispose();
+      }
+    }
+    finMesh = padMesh = null;
+    finTris = padTris = [];
+    clearFinHover();
+    forgetFins();
+    if (removeMode) cancelRemove();
+    clearPreview();
+    rebuildDrawn();
+    updateReadout(null);
+    return;
   }
-  finT0=performance.now();lastOpts=finOpts();supersedeBuild();
-  const generation=++finGen,model=topology;
-  finBusy=true;reportTask('auto',true);markFinsStale();armSpinner();
-  try{
-    const reply=await geometryQueue.run('auto',model,{kind:'auto',result:lastResult,rot:[...rotM3.elements],opts:lastOpts});
-    if(!reply||generation!==finGen||topology!==model)return;
-    reportTask('auto',false);applyBuilt(reply.built);
-  }catch(error){
-    if(generation!==finGen||topology!==model)return;
-    console.error('Background support calculation failed',error);finBusy=false;clearSpinner();
-    reportTask('auto',false,error);
-    for(const m of [finMesh,padMesh])if(m){scene.remove(m);m.geometry.dispose();}
-    finMesh=padMesh=null;finTris=padTris=[];lastBuilt=null;forgetFins();
-    el('s-fins').textContent='Support calculation failed — retry';updateFit();
+  finT0 = performance.now();
+  lastOpts = finOpts();
+  supersedeBuild();
+  const generation = ++finGen, model = topology, analysis = lastResult;
+  buildSource = { topology: model, result: analysis, mode: finMode };
+  finBusy = true;
+  reportTask('auto', true);
+  markFinsStale();
+  armSpinner();
+  let failure = null;
+  try {
+    const reply = await geometryQueue.run('auto', model, {
+      kind: 'auto',
+      result: lastResult,
+      rot: [...rotM3.elements],
+      opts: lastOpts,
+    });
+    if (
+      !reply || generation !== finGen || topology !== model || lastResult !== analysis ||
+      !currentBuild()
+    ) return;
+    reportTask('auto', false);
+    applyBuilt(reply.built);
+  } catch (error) {
+    if (generation !== finGen || topology !== model || !currentBuild()) return;
+    failure = error;
+    console.error('Background support calculation failed', error);
+    finBusy = false;
+    clearSpinner();
+    reportTask('auto', false, error);
+    for (const m of [finMesh, padMesh]) {
+      if (m) {
+        scene.remove(m);
+        m.geometry.dispose();
+      }
+    }
+    finMesh = padMesh = null;
+    finTris = padTris = [];
+    lastBuilt = null;
+    forgetFins();
+    el('s-fins').textContent = 'Support calculation failed — retry';
+    updateFit();
+  } finally {
+    if (generation === finGen) {
+      finBusy = false;
+      clearSpinner();
+      reportTask('auto', false, failure);
+    }
   }
 }
 
@@ -207,6 +270,7 @@ export function workerTopology(topo) {
 // and that logic lives in fins/pad.js + fins/seating.js), so Draw ignores the
 // suggested walls and shows the hand-drawn ones instead.
 function applyBuilt(built) {
+  if (!currentBuild()) return;
   requestRender();      // a worker build lands outside any input event
   finBusy = false;
   clearSpinner();
@@ -219,6 +283,7 @@ function applyBuilt(built) {
   finMaterial.opacity = padMaterial.opacity = ifaceMaterial.opacity = 1;
 
   lastBuilt = built;
+  setSmallHoleHighlight(built, buildSource.result);
   padTris = built.padTriangles;
   padMesh = meshFrom(padTris, padMaterial);
 
@@ -255,4 +320,5 @@ export function markFinsStale() {
   for (const m of [finMesh, padMesh, drawnMesh]) if (m) for (const mat of [m.material].flat()) mat.opacity = 0.25;
   finMaterial.transparent = padMaterial.transparent = drawMaterial.transparent = ifaceMaterial.transparent = true;
   el('s-fins').textContent = t('generating supports…');
+  el('report-row').hidden = true;     // nothing current to report (ui/report.js) until it lands
 }

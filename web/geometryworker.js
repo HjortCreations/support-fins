@@ -1,9 +1,13 @@
+import { partTriangles } from './print-space.js';
+import { drawnWall } from './draw.js';
+import { applyTunables } from './fins.js';
 /** One cached geometry worker; no adaptive pool and no main-thread geometry fallback. */
 import { buildFins } from "./fins.js";
-import { buildDrawn, printTriangles } from "./draw-build.js";
-let topology, poseKey, partTris;
+import { buildDrawn } from "./draw-build.js";
+let topology, poseKey, partTris, autoBuild;
 self.onmessage = ({ data }) => {
   const { id, model, job } = data;
+  if (Object.hasOwn(data, 'autoBuild')) autoBuild = data.autoBuild;
   try {
     if (model) {
       topology = model;
@@ -20,16 +24,24 @@ self.onmessage = ({ data }) => {
     }
     const key = JSON.stringify([job.rot, job.result.offset]);
     if (key !== poseKey) {
-      partTris = printTriangles(topology, job.rot, job.result.offset);
+      partTris = partTriangles(topology, job.rot, job.result.offset);
       poseKey = key;
     }
+    if (job.kind === 'ghost' || job.kind === 'validate') {
+      applyTunables(job.options.tunables);
+      const opts = job.kind === 'ghost' ? { braceTall: job.options.braceTall } :
+        { topo: topology, rot: job.rot, offset: job.result.offset };
+      self.postMessage({ id, built: drawnWall(job.a, job.b, partTris, 0, { ...opts, through: job.through }) });
+      return;
+    }
+    const options = { ...job.options, auto: job.options?.useAuto ? autoBuild : null };
     const run = (requests) =>
       buildDrawn(
         topology,
         job.result,
         job.rot,
         requests,
-        job.options,
+        options,
         job.avoid,
         partTris,
         null,

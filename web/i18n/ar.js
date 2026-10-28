@@ -1,5 +1,11 @@
 // Arabic translation
 export default {
+  "recognised small-hole ceilings are left unsupported to keep their openings clear; check bridging in the slicer": "تُترك الأسطح العلوية الداخلية للثقوب الصغيرة التي تم التعرف عليها دون دعامات للحفاظ على فتحاتها؛ تحقّق من الجسور في برنامج التقطيع",
+  "{n} small-hole ceilings left unsupported for bridging — check the slicer preview and print settings.": {"zero":"{n} من الأسطح العلوية الداخلية للثقوب الصغيرة تُترك دون دعم للطباعة كجسور — تحقّق من معاينة التقطيع وإعدادات الطباعة.","one":"{n} سطح علوي داخلي لثقب صغير يُترك دون دعم للطباعة كجسر — تحقّق من معاينة التقطيع وإعدادات الطباعة.","two":"{n} من الأسطح العلوية الداخلية لثقبين صغيرين تُترك دون دعم للطباعة كجسور — تحقّق من معاينة التقطيع وإعدادات الطباعة.","few":"{n} أسطح علوية داخلية لثقوب صغيرة تُترك دون دعم للطباعة كجسور — تحقّق من معاينة التقطيع وإعدادات الطباعة.","many":"{n} سطحًا علويًا داخليًا لثقوب صغيرة تُترك دون دعم للطباعة كجسور — تحقّق من معاينة التقطيع وإعدادات الطباعة.","other":"{n} من الأسطح العلوية الداخلية للثقوب الصغيرة تُترك دون دعم للطباعة كجسور — تحقّق من معاينة التقطيع وإعدادات الطباعة."},
+  "none needed: small holes left for bridging": {"one":"لا حاجة لدعامات: يُترك الثقب الصغير للطباعة كجسر","two":"لا حاجة لدعامات: يُترك الثقبان الصغيران للطباعة كجسور","other":"لا حاجة لدعامات: تُترك الثقوب الصغيرة للطباعة كجسور","zero":"لا حاجة لدعامات: تُترك الثقوب الصغيرة للطباعة كجسور","few":"لا حاجة لدعامات: تُترك الثقوب الصغيرة للطباعة كجسور","many":"لا حاجة لدعامات: تُترك الثقوب الصغيرة للطباعة كجسور"},
+  "Amber after generation: small-hole ceilings left for bridging": "كهرماني بعد التوليد: الأسطح العلوية الداخلية للثقوب الصغيرة المتروكة للطباعة كجسور",
+  "{n} small holes left for bridging": {"one":"{n} ثقب صغير يُترك للطباعة كجسر","two":"{n} ثقبان صغيران يُتركان للطباعة كجسور","other":"{n} ثقوب صغيرة تُترك للطباعة كجسور","zero":"{n} ثقوب صغيرة تُترك للطباعة كجسور","few":"{n} ثقوب صغيرة تُترك للطباعة كجسور","many":"{n} ثقوب صغيرة تُترك للطباعة كجسور"},
+  "Shade small overhangs amber: area-based slivers and, after generation, small-hole ceilings left for bridging. Off hides their shading; the readout still counts them.": "تظليل البروزات الصغيرة بالكهرماني: الشظايا ذات المساحة الصغيرة، وبعد التوليد، الأسطح العلوية الداخلية للثقوب الصغيرة المتروكة للطباعة كجسور. إلغاء الخيار يخفي التظليل؛ وتستمر القراءة في عدّها.",
   "Full coverage": "تغطية كاملة",
   "Draw": "رسم",
   "Places supports for you.": "يضع الدعامات نيابةً عنك.",
@@ -472,4 +478,13 @@ export default {
   "Build volume, overhang, calibration, plugins, language and links.": "حجم الطباعة، والبروز، والمعايرة، والإضافات، واللغة، والروابط.",
   "Part": "القطعة",
   "Fin settings": "إعدادات الزعانف",
+  "Your browser can't draw the 3D view: WebGL didn't start. Turn on hardware acceleration in the browser settings or update the graphics driver, then reload.": "لا يستطيع متصفحك رسم العرض ثلاثي الأبعاد: لم يبدأ WebGL. فعّل تسريع العتاد في إعدادات المتصفح أو حدّث تعريف الرسوميات، ثم أعد تحميل الصفحة.",
+  "The 3D view stopped drawing: the browser lost its graphics context (often a graphics driver reset). The numbers and export still work. Reload the page; if it keeps happening, update the graphics driver.": "توقف العرض ثلاثي الأبعاد عن الرسم: فقد المتصفح سياق الرسوميات (غالبًا بسبب إعادة تشغيل تعريف الرسوميات). الأرقام والتصدير ما زالت تعمل. أعد تحميل الصفحة؛ وإذا تكرر ذلك، حدّث تعريف الرسوميات.",
+  "Something didn’t get supported?": "هل بقي شيء بلا دعم؟",
+  "Copy settings": "نسخ الإعدادات",
+  "Copied": "تم النسخ",
+  "Copy failed": "فشل النسخ",
+  "Opens a GitHub issue filled in with this build’s settings and numbers (not your model: attach it there if you can)": "يفتح بلاغًا على GitHub معبّأً بإعدادات هذا البناء وأرقامه (من دون نموذجك: أرفقه هناك إن استطعت)",
+  "Copy this build’s settings as JSON: with the model, they rebuild exactly these supports": "انسخ إعدادات هذا البناء بصيغة JSON: مع النموذج تعيد بناء هذه الدعامات نفسها تمامًا",
+  "too close to the part’s side wall — draw the line a little further from it": "قريب جدًا من الجدار الجانبي للقطعة — ارسم الخط بعيدًا عنه قليلًا",
 };
