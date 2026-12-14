@@ -19,6 +19,7 @@ import { el } from './dom.js';
 import { onRest } from './rest.js';
 import { viewport, renderer, scene, camera, meshFrom, ifaceMaterial, raycaster, pointer, clip, MODEL } from './scene.js';
 import { keptHit } from './section.js';
+import { pageBareMask } from './leavebare.js';
 import { removedIds } from './remove.js';
 import { histPush } from './history.js';
 import { updateReadout } from './readout.js';
@@ -48,6 +49,9 @@ let drawEnd = null;                // Vector3 (local) -- a curve's second click 
 const SHAPE_KEY = 'support_fins_draw_shape';
 let drawShape = 'line';
 export const drawShapeNow = () => drawShape;
+const verticalLine = el('line-vertical');
+export const verticalLineOn = () => drawShape === 'line' && verticalLine.checked;
+export const VERTICAL_LINE_HINT = 'Click a red overhang to place a vertical wall in the current view.';
 try { drawShape = shapeOr(localStorage.getItem(SHAPE_KEY)); } catch { /* storage off */ }
 export let drawMsg = '';           // last placement result, for the readout
 let printTris = null;       // whole part in print space, cached per orientation
@@ -489,16 +493,17 @@ function updatePreview(hitPoint) {
   });
 }
 
-/** Commit the wall from `drawStart` to `bWorld` (through `mWorld` for a curve), if it can build. */
-function placeWall(bWorld, mWorld = null) {
+/** Commit a wall between a local start and a world-space end, if it can build. */
+function placeWall(aLocal, bWorld, { mWorld = null, under = false } = {}) {
   part.updateMatrixWorld();
-  const aWorld = part.localToWorld(drawStart.clone());
+  const aWorld = part.localToWorld(aLocal.clone());
   const tris = partPrintTriangles();
   const r = drawnWall([aWorld.x, aWorld.y, aWorld.z],
                       [bWorld.x, bWorld.y, bWorld.z], tris, 0,
                       // (with the topology, so a wall the rebuild will refuse for its ends
                       // against a side wall is refused here, not listed as failed)
                       { topo: topology, rot: rotM3.elements, offset: lastResult.offset,
+                        ...(under ? { under, plateOnly: el('plate-only').checked } : {}),
                         ...(mWorld ? { through: [mWorld.x, mWorld.y, mWorld.z] } : {}) });
   if (!r.ok) {
     // a curve too tight keeps its ends: the next click tries a wider bend
@@ -510,7 +515,8 @@ function placeWall(bWorld, mWorld = null) {
   }
   drawMsg = '';
   histPush();
-  drawnWalls.push({ a: drawStart.clone(), b: part.worldToLocal(bWorld.clone()),
+  drawnWalls.push({ a: aLocal.clone(), b: part.worldToLocal(bWorld.clone()),
+                    ...(under ? { under } : {}),
                     ...(mWorld ? { m: part.worldToLocal(mWorld.clone()) } : {}) });
   clearPreview();
   rebuildDrawn();
@@ -713,8 +719,10 @@ export function syncDrawControls() {
   el('draw-controls').hidden = !drawShown();
   el('draw-hint').hidden = el('draw-shape').hidden = !drawActive();
   for (const b of el('draw-shape').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.shape === drawShape));
-  el('paint-size-fld').hidden = el('paint-vertical-fld').hidden = !(drawActive() && drawShape === 'paint');
-  el('draw-hint').innerHTML = drawShape === 'paint'
+  el('line-vertical-fld').hidden = !(drawActive() && drawShape === 'line');
+  el('paint-size-fld').hidden = !(drawActive() && drawShape === 'paint');
+  el('draw-hint').innerHTML = verticalLineOn() ? t(VERTICAL_LINE_HINT)
+    : drawShape === 'paint'
     ? t('Brush over the overhangs you want held. Walls are laid under what you paint and stop short of anything in the way. Right-drag erases walls. Press off the part to orbit; Ctrl-Z takes a stroke back.')
     : drawShape === 'gusset'
     ? t('Click a side of the part under an overhang, then the point on the overhang the gusset should reach out to. It runs square off the side, its underside climbing at {angle}° so nothing under it touches the plate. Backspace takes back the side; Esc or right-click cancels.', { angle: GUSSET.angle })
@@ -738,6 +746,12 @@ for (const b of el('draw-shape').querySelectorAll('button')) {
     syncDrawControls();
   });
 }
+verticalLine.addEventListener('change', () => {
+  clearPreview();
+  drawMsg = '';
+  syncDrawControls();
+  updateReadout(lastBuilt);
+});
 el('draw-back').addEventListener('click', () => undoDrawPoint());
 
 // Clear acts on the hand-drawn breakaway walls -- the thing both Draw and the
@@ -970,8 +984,48 @@ export function braceClick(e) {
 
 /** With Sway braces on, a click on an UPRIGHT side (no wall half-drawn) stands a brace;
  *  with Anchor fins on, a click on an upright side or an up-facing back stands an anchor. */
-const swayHit = (hit) => !drawStart && braceTool() && !(drawActive() && (drawShape === 'gusset' || drawShape === 'paint'))
+const swayHit = (hit) => !drawStart && braceTool()
+  && !(drawActive() && (drawShape === 'gusset' || drawShape === 'paint' || verticalLineOn()))
   && (el('anchor').checked ? faceTakesAnchor : faceIsUpright)(topology, rotM3.elements, hit.faceIndex);
+
+/** Find both ends of the visible overhang at the click's screen X. */
+function placeVerticalLine(e, hit) {
+  const bare = pageBareMask();
+  const region = !bare?.[hit.faceIndex] && lastResult.regions.find((r) => r.faces.includes(hit.faceIndex));
+  if (!region) {
+    drawMsg = t(VERTICAL_LINE_HINT);
+    updateReadout(lastBuilt);
+    return;
+  }
+  const faces = new Set(region.faces);
+  const view = renderer.domElement.getBoundingClientRect();
+  const sample = (clientY) => {
+    const next = pickFace({ clientX: e.clientX, clientY });
+    return next && faces.has(next.faceIndex) && !bare?.[next.faceIndex] ? next.point : null;
+  };
+  const edge = (limit) => {
+    const step = Math.sign(limit - e.clientY) * 2;
+    let y = e.clientY;
+    let last = hit.point;
+    while (y !== limit) {
+      let end = step < 0 ? Math.max(limit, y + step) : Math.min(limit, y + step);
+      const next = sample(end);
+      if (next) { y = end; last = next; continue; }
+      // Refine the boundary between the last hit and the first missed sample.
+      while (Math.abs(end - y) > 0.25) {
+        const mid = (y + end) / 2;
+        const point = sample(mid);
+        if (point) { y = mid; last = point; }
+        else end = mid;
+      }
+      break;
+    }
+    return last;
+  };
+  const start = edge(view.top);
+  const end = edge(view.bottom);
+  placeWall(part.worldToLocal(start.clone()), end, { under: true });
+}
 
 /** A click: select a placed support, stand a sway brace, or set / commit a wall end. */
 export function drawClick(e) {
@@ -985,6 +1039,7 @@ export function drawClick(e) {
   const hit = pickFace(e);
   if (!hit) return;
   if (selectedWall) { selectedWall = null; syncSelection(); }
+  if (verticalLineOn()) { placeVerticalLine(e, hit); return; }
   // With Sway braces on, a single click on an UPRIGHT side stands a brace there;
   // a click on anything else still starts a two-point wall as before.
   if (swayHit(hit)) {
@@ -1020,8 +1075,8 @@ export function drawClick(e) {
     drawEnd = part.worldToLocal(snapEnd(hit.point));
     updatePreview(hit.point);
   } else if (drawEnd) {
-    placeWall(part.localToWorld(drawEnd.clone()), hit.point.clone());
+    placeWall(drawStart, part.localToWorld(drawEnd.clone()), { mWorld: hit.point });
   } else {
-    placeWall(hit.point.clone());
+    placeWall(drawStart, hit.point);
   }
 }

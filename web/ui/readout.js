@@ -14,7 +14,8 @@ import { el } from './dom.js';
 const pinsOn = () => PROP.tineDir === 'vertical';
 const tineCount = (n) => (pinsOn() ? tn('{n} pin', '{n} pins', n) : tn('{n} tine', '{n} tines', n));
 import { removedIds } from './remove.js';
-import { drawnWalls, drawMsg, selectedWall, selectedNote, drawShown, drawMaterial, drawShapeNow } from './walls.js';
+import { drawnWalls, drawMsg, selectedWall, selectedNote, drawShown, drawMaterial, drawShapeNow,
+  verticalLineOn, VERTICAL_LINE_HINT } from './walls.js';
 import {
   finMode, finsVisible, materialDensity, syncSectionSums, autoLike,
 } from './settings.js';
@@ -255,7 +256,8 @@ function updateDrawReadout(built, ms) {
   if (skippedAnchors) lead.push(tn('Line anchors skipped on {n} wall; ordinary gap-only wall retained.',
     'Line anchors skipped on {n} walls; ordinary gap-only walls retained.', skippedAnchors).replace(/[.。]$/, ''));
   if (!drawnWalls.length && !drawMsg) {
-    lead.push(drawShapeNow() === 'paint'
+    lead.push(verticalLineOn() ? t(VERTICAL_LINE_HINT)
+      : drawShapeNow() === 'paint'
       ? t('Brush over an overhang to lay walls under what you paint')
       : drawShapeNow() === 'gusset'
       ? t('Click a side of the part under an overhang, then the overhang itself, '
