@@ -20,6 +20,7 @@ import { drawActive, drawShapeNow, commitPaint, eraseWalls } from './walls.js';
 import { holdable } from '../paintwalls.js';
 const SIZE_KEY = 'support_fins_paint_size';
 const size = el('paint-size');
+const vertical = el('paint-vertical');
 try {
   const v = Number(localStorage.getItem(SIZE_KEY));
   if (v >= Number(size.min) && v <= Number(size.max)) size.value = String(v);
@@ -137,7 +138,7 @@ function show(mesh, faces) {
   requestRender();
 }
 // ---- the stroke ------------------------------------------------------------------
-let stroke = null;   // { id, faces: Set, erase, dabs: the world points the brush went down on }
+let stroke = null;   // { id, faces: Set, erase, lockedX, dabs: world points under the brush }
 let hover = null;    // the brush's faces now (a Set), or null
 function endStroke(commit) {
   const s = stroke;
@@ -151,7 +152,8 @@ function endStroke(commit) {
   requestRender();
 }
 function dab(ev) {
-  const hit = pickFace(ev);
+  // Lock the ray in screen space before sampling the surface for preview and placement.
+  const hit = pickFace(stroke.lockedX === null ? ev : { clientX: stroke.lockedX, clientY: ev.clientY });
   if (!hit) return false;
   // the points the brush went down on, thinned to a third of its radius apart: the walls
   // are cut to these (a big triangle is painted whole, the brush is only what it touched)
@@ -169,7 +171,10 @@ viewport.addEventListener('pointerdown', (e) => {
   if (stroke || (e.button !== 0 && e.button !== 2) || e.ctrlKey || e.target !== renderer.domElement
       || !paintOn() || uiLocked() || planeBusy()) return;
   if (!pickFace(e)) return;
-  stroke = { id: e.pointerId, faces: new Set(), erase: e.button === 2, dabs: [] };
+  stroke = {
+    id: e.pointerId, faces: new Set(), erase: e.button === 2, dabs: [],
+    lockedX: vertical.checked ? e.clientX : null,
+  };
   strokeMesh.material.color.set(stroke.erase ? 0xff5a4a : 0x4aa3ff);
   controls.enabled = false;
   renderer.domElement.setPointerCapture(e.pointerId);

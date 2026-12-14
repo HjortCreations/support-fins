@@ -606,6 +606,8 @@ export default {
   "Paint": "طلاء",
   "Brush over the overhangs you want held, as in Orca or Bambu Studio's support paint: walls are laid under the painted surface, stopping short of anything in the way": "ارسم بالفرشاة فوق النتوءات المراد دعمها، كما في طلاء الدعامات في Orca أو Bambu Studio: توضع الجدران تحت السطح المطلي وتتوقف قبل أي شيء في طريقها",
   "Brush size": "حجم الفرشاة",
+  "Vertical": "عمودي",
+  "Keep brush strokes vertical in the current view.": "أبقِ ضربات الفرشاة عمودية في العرض الحالي.",
   "Brush over the overhangs you want held. Walls are laid under what you paint and stop short of anything in the way. Right-drag erases walls. Press off the part to orbit; Ctrl-Z takes a stroke back.": "ارسم بالفرشاة فوق النتوءات المراد دعمها. توضع الجدران تحت ما تطليه وتتوقف قبل أي شيء في طريقها. السحب بالزر الأيمن يمحو الجدران. اضغط خارج القطعة للتدوير؛ Ctrl-Z يتراجع عن ضربة.",
   "nothing there needs holding — paint the downward-facing surfaces (red)": "لا يحتاج شيء هناك إلى دعم — اطلِ الأسطح المواجهة للأسفل (الحمراء)",
   "couldn’t place a wall under that paint: {reason}": "تعذّر وضع جدار تحت هذا الطلاء: {reason}",

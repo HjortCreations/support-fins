@@ -588,6 +588,8 @@ export default {
   "Paint": "Verven",
   "Brush over the overhangs you want held, as in Orca or Bambu Studio's support paint: walls are laid under the painted surface, stopping short of anything in the way": "Verf over de overhangen die ondersteund moeten worden, zoals de steunverf in Orca of Bambu Studio: wanden komen onder het geverfde oppervlak en stoppen vóór alles wat in de weg zit",
   "Brush size": "Penseelgrootte",
+  "Vertical": "Verticaal",
+  "Keep brush strokes vertical in the current view.": "Houd penseelstreken verticaal in de huidige weergave.",
   "Brush over the overhangs you want held. Walls are laid under what you paint and stop short of anything in the way. Right-drag erases walls. Press off the part to orbit; Ctrl-Z takes a stroke back.": "Verf over de overhangen die ondersteund moeten worden. Onder het geverfde komen wanden die stoppen vóór alles wat in de weg zit. Met rechts slepen wis je wanden. Begin naast het onderdeel om te draaien; Ctrl-Z maakt een streek ongedaan.",
   "nothing there needs holding — paint the downward-facing surfaces (red)": "daar hoeft niets ondersteund te worden — verf de omlaag gerichte (rode) vlakken",
   "couldn’t place a wall under that paint: {reason}": "kon geen wand onder die verf plaatsen: {reason}",

@@ -684,6 +684,8 @@ export default {
   "Paint": "Malen",
   "Brush over the overhangs you want held, as in Orca or Bambu Studio's support paint: walls are laid under the painted surface, stopping short of anything in the way": "Über die Überhänge malen, die gehalten werden sollen, wie beim Stützen-Malen in Orca oder Bambu Studio: Wände werden unter die bemalte Fläche gesetzt und enden vor allem, was im Weg ist",
   "Brush size": "Pinselgröße",
+  "Vertical": "Senkrecht",
+  "Keep brush strokes vertical in the current view.": "Pinselstriche in der aktuellen Ansicht senkrecht führen.",
   "Brush over the overhangs you want held. Walls are laid under what you paint and stop short of anything in the way. Right-drag erases walls. Press off the part to orbit; Ctrl-Z takes a stroke back.": "Über die Überhänge malen, die gehalten werden sollen. Unter dem Bemalten entstehen Wände, die vor allem enden, was im Weg ist. Rechts ziehen löscht Wände. Zum Drehen neben dem Teil ansetzen; Strg+Z nimmt einen Strich zurück.",
   "nothing there needs holding — paint the downward-facing surfaces (red)": "dort muss nichts gehalten werden – die nach unten zeigenden (roten) Flächen bemalen",
   "couldn’t place a wall under that paint: {reason}": "unter dieser Malerei ließ sich keine Wand setzen: {reason}",

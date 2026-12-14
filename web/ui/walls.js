@@ -713,7 +713,7 @@ export function syncDrawControls() {
   el('draw-controls').hidden = !drawShown();
   el('draw-hint').hidden = el('draw-shape').hidden = !drawActive();
   for (const b of el('draw-shape').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.shape === drawShape));
-  el('paint-size-fld').hidden = !(drawActive() && drawShape === 'paint');
+  el('paint-size-fld').hidden = el('paint-vertical-fld').hidden = !(drawActive() && drawShape === 'paint');
   el('draw-hint').innerHTML = drawShape === 'paint'
     ? t('Brush over the overhangs you want held. Walls are laid under what you paint and stop short of anything in the way. Right-drag erases walls. Press off the part to orbit; Ctrl-Z takes a stroke back.')
     : drawShape === 'gusset'

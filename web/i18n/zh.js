@@ -699,6 +699,8 @@ export default {
   "Paint": "涂抹",
   "Brush over the overhangs you want held, as in Orca or Bambu Studio's support paint: walls are laid under the painted surface, stopping short of anything in the way": "像 Orca 或 Bambu Studio 的支撑涂抹一样，在需要支撑的悬垂处涂抹：墙会生成在涂抹的表面下方，并在碍事的物体前停下",
   "Brush size": "笔刷大小",
+  "Vertical": "竖直",
+  "Keep brush strokes vertical in the current view.": "在当前视图中保持笔划竖直。",
   "Brush over the overhangs you want held. Walls are laid under what you paint and stop short of anything in the way. Right-drag erases walls. Press off the part to orbit; Ctrl-Z takes a stroke back.": "在需要支撑的悬垂处涂抹。墙会生成在涂抹处下方，并在碍事的物体前停下。右键拖动可擦除墙。在零件外按下可旋转视图；Ctrl-Z 撤销一笔。",
   "nothing there needs holding — paint the downward-facing surfaces (red)": "那里不需要支撑——请涂抹朝下的（红色）表面",
   "couldn’t place a wall under that paint: {reason}": "无法在该涂抹处下方放置墙：{reason}",

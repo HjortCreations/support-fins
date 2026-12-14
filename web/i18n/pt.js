@@ -676,6 +676,8 @@ export default {
   "Paint": "Pintar",
   "Brush over the overhangs you want held, as in Orca or Bambu Studio's support paint: walls are laid under the painted surface, stopping short of anything in the way": "Pinte sobre as saliências que devem ser sustentadas, como na pintura de suporte do Orca ou do Bambu Studio: as paredes ficam sob a superfície pintada e páram antes de qualquer coisa no caminho",
   "Brush size": "Tamanho do pincel",
+  "Vertical": "Na vertical",
+  "Keep brush strokes vertical in the current view.": "Mantenha os traços do pincel na vertical na vista atual.",
   "Brush over the overhangs you want held. Walls are laid under what you paint and stop short of anything in the way. Right-drag erases walls. Press off the part to orbit; Ctrl-Z takes a stroke back.": "Pinte sobre as saliências que devem ser sustentadas. As paredes ficam sob o que você pintar e páram antes de qualquer coisa no caminho. Arrastar com o botão direito apaga paredes. Comece fora da peça para girar; Ctrl-Z desfaz uma pincelada.",
   "nothing there needs holding — paint the downward-facing surfaces (red)": "nada ali precisa de sustentação — pinte as superfícies voltadas para baixo (vermelhas)",
   "couldn’t place a wall under that paint: {reason}": "não deu para colocar uma parede sob essa pintura: {reason}",

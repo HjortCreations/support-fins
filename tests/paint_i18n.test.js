@@ -6,6 +6,8 @@ const KEYS = {
   'web/index.html': [
     'Paint',
     'Brush size',
+    'Vertical',
+    'Keep brush strokes vertical in the current view.',
     "Brush over the overhangs you want held, as in Orca or Bambu Studio's support paint: walls are laid under the painted surface, stopping short of anything in the way",
   ],
   'web/ui/walls.js': [
